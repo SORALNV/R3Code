@@ -23,6 +23,7 @@ describe("Spec: Managed Tunnels, Connect, Limits, T3 Chat, and Reaper", () => {
       const wrongHost = Story.Host.impostorOf(box);
       const manual = Story.Host.ref("env-manual-1");
       const dpop = Story.Dpop.ref("connect-mobile");
+      const failedJti = Crypto.randomJti();
       const setRevokedAt = (label: string, revokedAt: string | null) =>
         Story.do(label, ({ ctx }) =>
           Effect.promise(() =>
@@ -47,6 +48,27 @@ describe("Spec: Managed Tunnels, Connect, Limits, T3 Chat, and Reaper", () => {
           });
           expect(typeof (res.body as { readonly credential: string }).credential).toBe("string");
         }),
+
+        // A used proof is refused before the relay contacts the host, which would answer 502 here.
+        Story.Host.respondWith(box, { offline: true }),
+        Story.User.connect(alice, box, { dpop, replayLast: true }),
+        Story.status(401),
+        // A failed connect leaves its proof unspent; it then works once.
+        Story.User.connect(alice, box, { dpop, jti: failedJti }),
+        Story.status(502),
+        Story.expect("no replay row was written for the failed connect", ({ ctx }) =>
+          Effect.promise(() =>
+            ctx.db
+              .select()
+              .from(RelaySchema.relayDpopProofs)
+              .where(eq(RelaySchema.relayDpopProofs.jti, failedJti)),
+          ).pipe(Effect.map((rows) => expect(rows).toEqual([]))),
+        ),
+        Story.Host.respondWith(box, {}),
+        Story.User.connect(alice, box, { dpop, jti: failedJti }),
+        Story.ok(),
+        Story.User.connect(alice, box, { dpop, jti: failedJti }),
+        Story.status(401),
 
         // A revoked link authorizes nothing, even while its tunnel allocation still exists.
         setRevokedAt("revoke the link only", TUNNEL_START),

@@ -1378,13 +1378,15 @@ export const layerDpopClientApi = HttpApiBuilder.group(
             if (!requestedThumbprint || requestedThumbprint !== proofKeyThumbprint) {
               return yield* new HttpApiError.Unauthorized({});
             }
-            const clientProofKeyThumbprint = yield* requireDpopThumbprint(proofKeyThumbprint, {
+            // The connector spends the proof once the machine answers.
+            const clientProof = yield* verifyDpopRequest({
+              expectedThumbprint: proofKeyThumbprint,
               expectedAccessToken: token,
             }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
             return yield* connector.connect({
               userId,
               environmentId: params.environmentId,
-              clientProofKeyThumbprint,
+              clientProof,
               ...(payload.deviceId ? { deviceId: payload.deviceId } : {}),
             });
           },
@@ -2042,6 +2044,26 @@ const requireDpopPrincipalScope = Effect.fn("relay.api.require_dpop_principal_sc
     return yield* new HttpApiError.Unauthorized({});
   }
   return principal.proofKeyThumbprint;
+});
+
+const verifyDpopRequest = Effect.fn("relay.api.verify_dpop_request")(function* (expected: {
+  readonly expectedThumbprint: string;
+  readonly expectedAccessToken: string;
+}) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const now = yield* DateTime.now;
+  const url = HttpServerRequest.toURL(request);
+  if (url._tag === "None") {
+    return yield* new HttpApiError.Unauthorized({});
+  }
+  const dpopProofs = yield* DpopProofs.DpopProofReplay;
+  return yield* dpopProofs.verify({
+    proof: request.headers.dpop,
+    method: request.method,
+    url: url.value.href,
+    now,
+    ...expected,
+  });
 });
 
 const requireDpopThumbprint = Effect.fn("relay.api.require_dpop_thumbprint")(function* (
