@@ -1,5 +1,6 @@
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 
+import { r3 } from "./components/r3code/runtime";
 import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 
 export interface HostedPairingRequest {
@@ -32,6 +33,7 @@ function originFromUrl(value: string): string | null {
 }
 
 export function isHostedStaticApp(url?: URL): boolean {
+  if (r3) return true;
   if (configuredBackendUrl()) {
     return false;
   }

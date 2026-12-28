@@ -1,0 +1,9 @@
+// The shell has one privileged surface, the local, signed main frame.
+if (window === window.top && location.protocol === "tauri:" && location.hostname === "localhost") {
+  Object.defineProperty(window, "r3code", {
+    value: Object.freeze({
+      relayUrl: "__PUBLIC_RELAY__",
+      connect: (action) => window.__TAURI_INTERNALS__.invoke("connect", { action }),
+    }),
+  });
+}

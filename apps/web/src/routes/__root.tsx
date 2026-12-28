@@ -15,7 +15,8 @@ import {
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { r3 } from "../components/r3code/runtime";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
@@ -76,6 +77,7 @@ import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 // Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
 // page must stay on its result instead of falling through to the hosted app.
 let hostedPairingPageOpened = false;
+const RemoteAccount = r3 ? lazy(() => import("../components/r3code/Account")) : null;
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -208,6 +210,11 @@ function RootRouteBranch() {
         <DesktopWebLinkCoordinator />
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
+      {RemoteAccount ? (
+        <Suspense fallback={null}>
+          <RemoteAccount />
+        </Suspense>
+      ) : null}
       <RelayClientInstallDialog />
       <ConnectOnboardingDialogHost />
       <SshPasswordPromptDialog />

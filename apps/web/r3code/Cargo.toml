@@ -1,0 +1,22 @@
+[package]
+name = "r3code"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+tauri = { version = "2.13", default-features = false, features = ["wry", "custom-protocol"] }
+open = "5"
+
+[profile.release]
+strip = true
+opt-level = "s"
+
+[dependencies.tokio]
+version = "1"
+features = ["sync"]

@@ -7,6 +7,7 @@ import { makeConsent } from "@t3tools/shared/relayTracing";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
 
+import { r3 } from "../components/r3code/runtime";
 import { isHostedStaticApp } from "../hostedPairing";
 
 export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
@@ -45,6 +46,8 @@ function normalizeSecureUrl(value: string): string | null {
 }
 
 function resolveConnectConfig() {
+  // ClerkKit supplies the native session. Do not mount a second browser Clerk provider.
+  if (r3) return { clerkPublishableKey: null, clerkJwtTemplate: null, relayUrl: r3.relayUrl };
   const clerkPublishableKey = trimNonEmpty(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
   const clerkJwtTemplate = trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE);
   const relayUrl = trimNonEmpty(import.meta.env.VITE_T3CODE_RELAY_URL);

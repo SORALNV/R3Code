@@ -1,0 +1,71 @@
+#!/bin/bash
+# Run from a checkout with the web workspace dependencies installed.
+set -euo pipefail
+cd "$(dirname "$0")"
+[[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Requires Apple Silicon macOS"; exit 1; }
+if [[ $# == 0 ]]; then
+  T3CODE_WEB_SOURCEMAP=0 pnpm --dir .. run build
+  frontend=../dist
+else
+  frontend=$1
+fi
+test -s "$frontend/index.html"
+test -s "$frontend/third-party-licenses.json"
+# Use only upstream's published client identifiers. Never source environment files.
+public=../../../.env.example
+key=$(sed -n 's/^T3CODE_CLERK_PUBLISHABLE_KEY=//p' "$public")
+template=$(sed -n 's/^T3CODE_CLERK_JWT_TEMPLATE=//p' "$public")
+relay=$(sed -n 's/^T3CODE_RELAY_URL=//p' "$public")
+[[ "$key" == pk_live_* && "$template" == t3-relay && "$relay" == https://relay.t3.codes ]]
+swift icon.swift
+iconutil --convert icns icons/R3Code.iconset --output icons/R3Code.icns
+swift build --package-path auth --disable-automatic-resolution -c release --product Connect
+export MACOSX_DEPLOYMENT_TARGET=14.0
+cargo build --release --locked
+mkdir -p target/bundle
+stage=$(mktemp -d "$PWD/target/package.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+image="$stage/image"
+app="$image/R3Code.app"
+resources="$app/Contents/Resources"
+web="$resources/Frontend"
+sdk=auth/.build/release
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$web"
+cp target/release/r3code "$app/Contents/MacOS/R3Code"
+cp "$sdk/libConnect.dylib" "$app/Contents/Frameworks/"
+cp -R "$sdk/Clerk_ClerkKit.bundle" "$resources/"
+cp icons/R3Code.icns "$resources/"
+cp ../../../LICENSE "$resources/LICENSE.txt"
+cp auth/.build/checkouts/clerk-ios/LICENSE "$resources/Clerk-LICENSE.txt"
+rsync -a --exclude='*.map' --exclude='.vite' --exclude='favicon*' --exclude='*icon*.png' --exclude='manifest.webmanifest' "$frontend/" "$web/"
+cp icons/icon.png "$web/apple-touch-icon.png"
+sed -i '' -e 's|/favicon.ico|/apple-touch-icon.png|g' -e '/rel="manifest"/d' -e 's/T3 Code/R3Code/g' "$web/index.html"
+plist="$app/Contents/Info.plist"
+plutil -create xml1 "$plist"
+add() { plutil -insert "$1" -string "$2" "$plist"; }
+add CFBundleIdentifier io.github.soralnv.r3code
+add CFBundleName R3Code
+add CFBundleDisplayName R3Code
+add CFBundleExecutable R3Code
+add CFBundlePackageType APPL
+add CFBundleIconFile R3Code.icns
+add CFBundleVersion 1
+add CFBundleShortVersionString "$(plutil -extract version raw tauri.conf.json)"
+add LSMinimumSystemVersion "$MACOSX_DEPLOYMENT_TARGET"
+add NSHumanReadableCopyright "R3Code · Unofficial client based on T3 Code"
+add NSLocalNetworkUsageDescription "Connect to a remote T3 Code host you pair on your private network."
+add R3ClerkKey "$key"
+add R3Template "$template"
+plutil -insert NSAppTransportSecurity -dictionary "$plist"
+plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$plist"
+plutil -lint "$plist"
+codesign --force --sign - "$app/Contents/Frameworks/libConnect.dylib"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+ln -s /Applications "$image/Applications"
+hdiutil create -quiet -srcfolder "$image" -volname R3Code -format UDZO "$stage/R3Code.dmg"
+hdiutil verify -quiet "$stage/R3Code.dmg"
+if [[ -d target/bundle/R3Code.app ]]; then mv target/bundle/R3Code.app "$stage/previous.app"; fi
+mv "$app" target/bundle/
+mv "$stage/R3Code.dmg" target/bundle/
+du -sh target/bundle/R3Code.*

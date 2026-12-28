@@ -47,6 +47,8 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
+import { HarnessTabs, Trajectory } from "./harness/TrajectoryView";
+import { Telemetry } from "./harness/Telemetry";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
@@ -3384,7 +3386,15 @@ export default function ChatView(props: ChatViewProps) {
   const timelineSkills = activeProviderStatus
     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
     : EMPTY_PROVIDER_SKILLS;
-  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
+  const [trajectoryKey, setTrajectoryKey] = useState<string | null>(null);
+  const harnessThread = isServerThread && !embedded ? routeThreadDetailRef : null;
+  const trajectoryOpen = harnessThread !== null && trajectoryKey === routeThreadKey;
+  if (trajectoryKey !== null && trajectoryKey !== routeThreadKey) setTrajectoryKey(null);
+  const changeView = (open: boolean) => {
+    if (open) closeThreadFindIn(routeThreadKey);
+    setTrajectoryKey(open ? routeThreadKey : null);
+  };
+  const threadFindEnabled = isServerThread && !trajectoryOpen && serverConfig?.threadFind === true;
   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
@@ -4276,6 +4286,7 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
+        {harnessThread && <HarnessTabs active={trajectoryOpen} onChange={changeView} />}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{
@@ -4319,13 +4330,24 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
+            {trajectoryOpen && (
+              <Trajectory
+                key={routeThreadKey}
+                thread={harnessThread}
+                bottom={composerTimelineInset}
+              />
+            )}
             <div
               {...conversationArea}
+              inert={trajectoryOpen}
               onPointerDownCapture={(event) => {
                 if (!event.isPrimary || event.button !== 0) return;
                 lockSelectionDuringTimelineDrag(composerOverlayElement, view);
               }}
-              className="relative flex min-h-0 flex-1 flex-col bg-background"
+              className={cn(
+                "flex min-h-0 flex-1 flex-col bg-background",
+                trajectoryOpen ? "invisible absolute inset-0" : "relative",
+              )}
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
@@ -4800,6 +4822,14 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
+                      {harnessThread && (
+                        <Telemetry
+                          key={routeThreadKey}
+                          thread={harnessThread}
+                          context={activeContextWindow}
+                          onTrajectory={() => changeView(true)}
+                        />
+                      )}
                       {isDraftHeroState && composerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows keep the notice in flow so it can use the space above.

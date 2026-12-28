@@ -49,7 +49,7 @@ let restoredAccountId: string | null = null;
 export const isRestoredAccount = (accountId: string) => accountId === restoredAccountId;
 
 // A failed route removal fails the switch, so the next account never activates over the old routes.
-async function cleanUpManagedRelayAccount(): Promise<void> {
+export async function cleanUpManagedRelayAccount(): Promise<void> {
   restoredAccountId = null;
   const [removal, tokenReset] = await Promise.all([
     runAtomCommand(appAtomRegistry, environmentCatalog.removeRelayEnvironments, undefined, {

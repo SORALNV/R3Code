@@ -1,0 +1,10 @@
+{
+  "productName": "R3Code",
+  "identifier": "io.github.soralnv.r3code",
+  "version": "0.1.0",
+  "app": {
+    "windows": [],
+    "security": { "capabilities": [] }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}
