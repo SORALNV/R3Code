@@ -75,6 +75,18 @@ public typealias Reply = @convention(c) @Sendable (UInt, Int32, UnsafePointer<CC
 @_cdecl("r3_auth")
 public func auth(_ request: UnsafePointer<CChar>, _ context: UInt, _ reply: @escaping Reply) {
     let action = String(cString: request)
+    if action.hasPrefix("proof:") {
+        Task.detached {
+            do {
+                let directory = URL.applicationSupportDirectory.appendingPathComponent("io.github.soralnv.r3code/Keys")
+                let result = try DeviceProof.run(action, directory: directory)
+                result.withCString { reply(context, 0, $0) }
+            } catch {
+                reply(context, 1, "proof-unavailable")
+            }
+        }
+        return
+    }
     Task { @MainActor in
         do {
             let result = try await Connect.run(action)

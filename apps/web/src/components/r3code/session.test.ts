@@ -1,4 +1,6 @@
-import { expect, it } from "vite-plus/test";
+import * as Effect from "effect/Effect";
+import { deviceProof } from "./deviceProof";
+import { expect, it } from "@effect/vitest";
 import { requestSession } from "./session";
 
 const relayUrl = "https://relay.example.test";
@@ -38,3 +40,27 @@ it("never signals route removal after a transient restore failure", async () => 
     "offline",
   );
 });
+
+it.effect("keeps a missing device key distinct from an inaccessible one", () =>
+  Effect.gen(function* () {
+    expect(yield* deviceProof(async () => "", "existing")).toBeNull();
+    const broken = deviceProof(async () => "AA==", "existing");
+    expect((yield* Effect.exit(broken))._tag).toBe("Failure");
+  }),
+);
+
+it.effect("uses the native public point and sends only the proof input for signing", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const key = yield* deviceProof(async (request) => {
+      calls.push(request);
+      return btoa("\x00".repeat(32) + "\xff".repeat(32));
+    }, "create");
+    if (!key) throw new Error("expected a device key");
+    expect(key.publicJwk.x).toBe("A".repeat(43));
+    expect(key.publicJwk.y).toBe("_".repeat(42) + "8");
+    const input = new TextEncoder().encode("header.body");
+    expect(yield* key.sign(input)).toHaveLength(64);
+    expect(calls).toEqual(["create", "sign:header.body"]);
+  }),
+);

@@ -1,5 +1,6 @@
 type ConnectAction = "login" | "logout" | "restore" | `token:${string}`;
 export interface NativeClient {
+  readonly proof?: (operation: "existing" | "create" | `sign:${string}`) => Promise<string>;
   readonly relayUrl: string;
   readonly connect: (action: ConnectAction) => Promise<string>;
 }

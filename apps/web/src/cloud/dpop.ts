@@ -1,3 +1,5 @@
+import { deviceProof } from "../components/r3code/deviceProof";
+import { r3 } from "../components/r3code/runtime";
 import { msg } from "gt-react";
 import { MarkedText, translatableMessage } from "@t3tools/client-runtime/errors";
 import { DpopProof } from "@t3tools/client-runtime/relay";
@@ -146,7 +148,18 @@ const generateBrowserDpopKey = Effect.gen(function* () {
 /** The stored key, or a new one persisted on first use, as a DPoP proof key. */
 export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
   const signature = yield* Signature.Signature;
+  // Preserve pre-existing WebCrypto pairings. Only a new native installation
+  // or a device already using the Secure Enclave should use the native signer.
+  const proof = r3?.proof;
+  if (proof) {
+    const existing = yield* deviceProof(proof, "existing");
+    if (existing) return existing;
+  }
   const stored = yield* readStoredBrowserDpopKey();
+  if (proof && stored === null) {
+    const created = yield* deviceProof(proof, "create");
+    if (created) return created;
+  }
   const browserKey = stored ?? (yield* generateBrowserDpopKey);
   if (stored === null) yield* writeStoredBrowserDpopKey(browserKey);
   const privateKey = yield* Signature.privateKeyFromCryptoKey(

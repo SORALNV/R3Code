@@ -34,7 +34,19 @@ pub async fn connect(window: tauri::WebviewWindow, action: String) -> Response {
     let valid_token = action.strip_prefix("token:user_").is_some_and(|id| {
         !id.is_empty() && id.len() < 128 && id.bytes().all(|ch| ch.is_ascii_alphanumeric())
     });
-    if !valid_token && !matches!(action.as_str(), "restore" | "login" | "logout") {
+    let valid_proof = action.strip_prefix("proof:sign:").is_some_and(|input| {
+        input.len() <= 8192
+            && input
+                .bytes()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'_' | b'-'))
+    });
+    if !valid_token
+        && !valid_proof
+        && !matches!(
+            action.as_str(),
+            "restore" | "login" | "logout" | "proof:existing" | "proof:create"
+        )
+    {
         return Err("unsupported".into());
     }
     let request = CString::new(action).map_err(|_| "unsupported")?;

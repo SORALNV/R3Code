@@ -3,6 +3,7 @@ if (window === window.top && location.protocol === "tauri:" && location.hostname
   Object.defineProperty(window, "r3code", {
     value: Object.freeze({
       relayUrl: "__PUBLIC_RELAY__",
+      proof: (operation) => window.__TAURI_INTERNALS__.invoke("connect", { action: "proof:" + operation }),
       connect: (action) => window.__TAURI_INTERNALS__.invoke("connect", { action }),
     }),
   });

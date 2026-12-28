@@ -9,9 +9,15 @@ T3 Code をベースにした非公式のリモート専用クライアントで
 3. Mac Studio を選択します。ホスト側が承認を要求する場合は、既存の端末から承認します。接続後は **Connection → T3 Connect Account…** で一覧の再表示とサインアウトができます。
 4. 直接接続の場合は、ホストの **Settings → Sharing & access** で作成したペアリングリンクを **Add environment → Remote link** に貼り付けます。信頼できるネットワークで使い、可能なら HTTPS を利用してください。
 
+### 直接接続の自動更新
+
+Tailscale HTTPS などで直接ペアリングすると、対応する公式サーバーでは端末の鍵で認証を更新します。新規インストールでは Mac の Secure Enclave を利用し、既存の WebCrypto 鍵でペアリングしている場合はその鍵を維持します。秘密鍵をサーバーに渡すことはありません。
+
+旧版で期限固定の Bearer セッションを作成していた場合は、移行時に一度だけ同じ接続先に新しいリンクでペアリングしてください。公式サーバー 0.1.16 では、接続中は約 1 時間ごとに更新し、最終更新から 30 日間は再接続できます。最終更新から 30 日以上接続しなかった場合や、ホスト側でアクセスを取り消した場合には再ペアリングが必要です。
+
 Rust と Tauri が macOS 標準の WebKit に同梱のフロントエンドを表示します。MacBook 上でサーバーやエージェントを起動する機能はありません。ターミナルやプロジェクト操作は接続先で実行されます。アプリ設定と接続情報は端末上に保持されます。明示的にエクスポートした JSON には会話やツールの内容が含まれます。
 
-認証は ClerkKit を使い、公式アプリと別のキーチェーン領域に保存します。公開識別子は上流の `.env.example` からビルド時に読み取ります。認証済みユーザーの短命な JWT だけを既存のリレー処理に渡します。ログイン用メールや確認コードは WebView に渡しません。
+T3 Connect の認証は ClerkKit を使い、公式アプリと別のキーチェーン領域に保存します。公開識別子は上流の `.env.example` からビルド時に読み取ります。認証済みユーザーの短命な JWT だけを既存のリレー処理に渡します。ログイン用メールや確認コードは WebView に渡しません。
 
 メール認証に対応しないアカウントでは、**Connection → Open Official Web App in Browser** から公式版を利用できます。公式 Web 版にはフォークの変更は反映されません。公式デスクトップの認証と独自 UI を併用したい場合は **View → Use Custom Frontend…** で `R3Code.app/Contents/Resources/Frontend` を指定できます。公式アプリ側でローカル環境を無効にして使ってください。
 
@@ -45,10 +51,10 @@ DYLD_LIBRARY_PATH="$PWD/auth/.build/release" MACOSX_DEPLOYMENT_TARGET=14.0 cargo
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/components/`         | `ChatView.tsx` にタブとバーを配置。 `HostedEmptyState.tsx` は R3Code のときだけ専用ホームを表示                                                                |
 | `src/components/harness/` | `Telemetry.tsx`, `metrics.ts`, `TrajectoryView.tsx`, `EventRows.tsx`, `trajectory.ts`, `harness.test.ts`, `Harness.browser.test.tsx`                           |
-| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `session.ts`, `session.test.ts`                                                                                       |
-| `src/`                    | `branding.ts`, `hostedPairing.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携                  |
+| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                     |
+| `src/`                    | `branding.ts`, `hostedPairing.ts`, `cloud/dpop.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携 |
 | `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `icon.swift`, `package.sh`, `.gitignore`, `README.md` |
-| `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`                                                                                           |
+| `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`, `Sources/Connect/DeviceProof.swift`                                                      |
 
 ## 表示値の読み方
 
