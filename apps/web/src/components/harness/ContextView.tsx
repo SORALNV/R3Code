@@ -121,7 +121,10 @@ function Columns({
           <span className="absolute top-1/2 right-0 -translate-y-1/2">{compact(max / 2)}</span>
           <span className="absolute right-0 bottom-0">0</span>
         </div>
-        <div ref={view} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+        <div
+          ref={view}
+          className="min-w-0 flex-1 overflow-x-auto select-none data-panning:cursor-grabbing [scrollbar-width:thin]"
+        >
           <div ref={track} className="relative flex" style={columnTrack(columns.length, 6)}>
             <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-48">
               <div className="absolute inset-x-0 top-0 border-t border-border/60" />

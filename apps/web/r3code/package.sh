@@ -52,7 +52,7 @@ add CFBundleDisplayName R3Code
 add CFBundleExecutable R3Code
 add CFBundlePackageType APPL
 add CFBundleIconFile R3Code.icns
-add CFBundleVersion 15
+add CFBundleVersion 16
 add CFBundleShortVersionString "$(plutil -extract version raw tauri.conf.json)"
 add LSMinimumSystemVersion "$MACOSX_DEPLOYMENT_TARGET"
 add NSHumanReadableCopyright "R3Code · Unofficial client based on T3 Code"

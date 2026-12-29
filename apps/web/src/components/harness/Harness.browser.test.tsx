@@ -1,15 +1,23 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { deriveLatestContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import {
+  EMPTY_THREAD_HISTORY_META,
+  type ThreadHistoryMeta,
+} from "@t3tools/client-runtime/state/threads";
+import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import { it, expect, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
-import { environmentThreadDetails } from "../../state/threads";
+import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
+import { Agents } from "./Agents";
+import { ContextView } from "./ContextView";
+import { Stats } from "./Stats";
 import { Telemetry } from "./Telemetry";
-import { HarnessTabs, Trajectory, type HarnessView } from "./TrajectoryView";
+import { HarnessTabs, HistoryButton, Trajectory, type HarnessView } from "./TrajectoryView";
 
 it("switches from telemetry to lanes, inspects a tool and searches its result", async () => {
   const fixture = makeStreamingTimelineFixture("Streaming");
@@ -151,4 +159,134 @@ it("links repeated failures back to the command and shows the latest check", asy
   await expect.element(screen.getByText("pnpm test")).toBeVisible();
   await userEvent.click(screen.getByText("Repeated command failures"));
   expect(open).toHaveBeenCalledWith("cmd-2");
+});
+
+it("fills a gap and loads older history automatically, stopping for a manual retry on error", async () => {
+  const { threadId } = makeStreamingTimelineFixture("Streaming");
+  const thread = { threadId, environmentId: EnvironmentId.make("test") };
+  const older = { ...EMPTY_THREAD_HISTORY_META, historyCursor: "first", hasMoreHistory: true };
+  const history = Atom.make<ThreadHistoryMeta>({
+    ...older,
+    gaps: [{ seamItemId: "seam", cursor: "gap", ordinal: 5, afterOrdinal: 1 }],
+  });
+  using _history = vi.spyOn(environmentThreadDetails, "historyAtom").mockReturnValue(history);
+  using load = vi
+    .spyOn(threadEnvironment.loadEarlierHistory, "run")
+    .mockImplementationOnce((registry) =>
+      Effect.sync(() => {
+        registry.set(history, older);
+        return { _tag: "loaded" as const };
+      }),
+    )
+    .mockReturnValueOnce(Effect.succeed({ _tag: "error", message: "offline" }))
+    .mockReturnValue(Effect.succeed({ _tag: "noop" }));
+  await using screen = await render(<HistoryButton thread={thread} anchors={[]} />, {
+    router: false,
+  });
+  const retry = screen.getByRole("button", { name: "Retry history" });
+  await expect.element(retry).toBeVisible();
+  expect(load.mock.calls.map(([, request]) => request.input)).toEqual([
+    { threadId, gapSeamItemId: "seam" },
+    { threadId, throughStart: true },
+  ]);
+  await userEvent.click(retry);
+  await expect.element(screen.getByRole("button", { name: "Load more history" })).toBeEnabled();
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  { name: "Context", View: ContextView },
+  { name: "Stats", View: Stats },
+  { name: "Agents", View: Agents },
+])("drags the $name graph right and back without opening a row", async ({ View }) => {
+  const fixture = makeStreamingTimelineFixture("Streaming");
+  const thread = { threadId: fixture.threadId, environmentId: EnvironmentId.make("test") };
+  const runs = Array.from({ length: 5 }, (_, i) => ({
+    ...fixture.base("run-" + i, fixture.runId, i),
+    completedAt: fixture.base("end", fixture.runId, i + 1).completedAt,
+    modelSelection: { model: "test" },
+  }));
+  const providerTurns = runs.map((run, i) => ({
+    ...run,
+    id: "turn-" + i,
+    providerThreadId: "provider",
+    model: "test",
+    tokenUsage: { usedTokens: 1000 + i * 100, maxTokens: 2000 },
+  }));
+  const template = fixture.visibleTurnItems.find((row) => row.item.type === "user_message")!;
+  const rows = runs.map((run, i) => ({
+    ...template,
+    item: {
+      ...template.item,
+      id: "item-" + i,
+      runId: run.id,
+      providerTurnId: providerTurns[i]!.id,
+    },
+  }));
+  const subagents = [
+    {
+      ...runs[0],
+      parentNodeId: "root",
+      title: "Agent task",
+      prompt: "Task",
+      result: "Done",
+      childThreadId: null,
+      completedAt: runs.at(-1)!.startedAt,
+    },
+  ];
+  using _outline = vi
+    .spyOn(environmentThreadDetails, "threadOutlineAtom")
+    .mockReturnValue(
+      Atom.make({ projection: { runs, providerTurns, subagents, attempts: [] } }) as never,
+    );
+  using _timeline = vi
+    .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+    .mockReturnValue(Atom.make(rows) as never);
+  const openEvent = vi.fn();
+  await using screen = await render(
+    <div className="flex h-96 w-128 flex-col">
+      <View thread={thread} bottom={0} context={null} openEvent={openEvent} />
+    </div>,
+    { router: false },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Zoom in", exact: true }).first());
+  const track = screen.container.querySelector<HTMLElement>('[style*="--zoom:"]')!;
+  const view = track.parentElement!;
+  const bar =
+    View === Agents
+      ? track.querySelector("li > div[aria-hidden] > div")!
+      : track.querySelectorAll("button")[3]!.querySelector("span > span")!;
+  view.scrollIntoView({ block: "center" });
+  const rect = view.getBoundingClientRect();
+  const start = bar.getBoundingClientRect();
+  expect(start.width).toBeGreaterThan(0);
+  expect(start.height).toBeGreaterThan(0);
+  const x = start.left + start.width / 2 - rect.left;
+  const y = start.top + start.height / 2 - rect.top;
+  expect(x).toBeGreaterThan(0);
+  expect(x + 44).toBeLessThan(rect.width);
+  await userEvent.hover(view, { position: { x, y } });
+  await commands.pointerDown();
+  try {
+    await userEvent.hover(view, { position: { x: x + 44, y } });
+    expect(bar.getBoundingClientRect().left - start.left).toBeCloseTo(44, 0);
+    await userEvent.hover(view, { position: { x, y } });
+    expect(bar.getBoundingClientRect().left - start.left).toBeCloseTo(0, 0);
+  } finally {
+    await commands.pointerUp();
+  }
+  expect(openEvent).not.toHaveBeenCalled();
+  expect(view.hasAttribute("data-panning")).toBe(false);
+  if (View === Agents) {
+    const agent = screen.getByRole("button", { name: /Agent task/ });
+    await expect.element(agent).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(agent);
+    await expect.element(agent).toHaveAttribute("aria-expanded", "true");
+  } else {
+    const detail = screen.getByText(/Estimated additions/);
+    await expect.element(detail).not.toBeInTheDocument();
+    await userEvent.click(bar);
+    if (View === ContextView) await expect.element(detail).toBeInTheDocument();
+    else expect(openEvent).toHaveBeenCalledWith("item-3");
+  }
 });

@@ -47,7 +47,8 @@ export function indexTrajectory(rows: readonly Row[], { thinking = false } = {})
   let current = 0;
   for (const row of rows) {
     const { item } = row;
-    if (item.deferredWork) deferred.push(row.sourceItemId);
+    if (item.deferredWork)
+      deferred.push({ id: row.sourceItemId, cursor: item.deferredWork.cursor });
     const role = roleOf(item, thinking);
     if (!role) continue;
     const key = item.runId ?? (role === "USER" || !current ? item.id : null);

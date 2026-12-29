@@ -58,6 +58,54 @@ export function useZoom({
     const node = view.current;
     if (!node) return;
     if (startAtEnd) node.scrollLeft = node.scrollWidth;
+    // Listen outside the plot during a press, so a fast drag can cross its edge
+    // before the first move. Capture only after the threshold to preserve clicks.
+    let gesture: AbortController | undefined;
+    const stopDrag = () => {
+      gesture?.abort();
+      gesture = undefined;
+      node.removeAttribute("data-panning");
+    };
+    const startDrag = (event: PointerEvent) => {
+      if (
+        event.pointerType !== "mouse" ||
+        event.button !== 0 ||
+        node.scrollWidth <= node.clientWidth
+      )
+        return;
+      if (
+        !(event.target instanceof Element) ||
+        !track.current?.contains(event.target) ||
+        event.target.closest("input, textarea, a, pre, [contenteditable=true]")
+      )
+        return;
+
+      stopDrag();
+      gesture = new AbortController();
+      const { signal } = gesture;
+      const { pointerId, clientX } = event;
+      const left = node.scrollLeft;
+      const move = (next: PointerEvent) => {
+        if (next.pointerId !== pointerId) return;
+        if (!(next.buttons & 1)) return stopDrag();
+        const delta = next.clientX - clientX;
+        if (!node.hasPointerCapture(pointerId)) {
+          if (Math.abs(delta) < 5) return;
+          node.setPointerCapture(pointerId);
+          node.setAttribute("data-panning", "");
+        }
+        node.scrollLeft = left - delta;
+      };
+      const release = (next: PointerEvent) => {
+        if (next.pointerId === pointerId) stopDrag();
+      };
+      window.addEventListener("pointermove", move, { signal, capture: true });
+      window.addEventListener("pointerup", release, { signal, capture: true });
+      window.addEventListener("pointercancel", release, { signal });
+      window.addEventListener("blur", stopDrag, { signal });
+      node.addEventListener("lostpointercapture", release, { signal });
+    };
+    node.addEventListener("pointerdown", startDrag);
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
@@ -76,6 +124,8 @@ export function useZoom({
     node.addEventListener("gesturestart", onGesture);
     node.addEventListener("gesturechange", onGesture);
     return () => {
+      node.removeEventListener("pointerdown", startDrag);
+      stopDrag();
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("gesturestart", onGesture);
       node.removeEventListener("gesturechange", onGesture);
@@ -125,11 +175,12 @@ export const columnTrack = (count: number, step: number) => ({
 /** One column of a chart: it widens with the zoom and shrinks to fit when zoomed out. */
 export const columnSize = (step: number) => ({
   minWidth: `min(${step}px, calc(${step}px * var(--zoom, 1)))`,
-  maxWidth: `calc(28px * max(1, var(--zoom, 1)))`,
 });
 
-/** The gap between columns, which gives way when a long chart is zoomed out to a few pixels each. */
-export const COLUMN_GAP = "*:mx-[min(1px,10cqw)]";
+// Each hit target fills its time slot. Cap only the painted bar, or zooming a
+// short history scrolls all of its buttons off the left edge into empty space.
+export const COLUMN_GAP =
+  "items-center *:w-[calc(100%_-_min(2px,20cqw))] *:max-w-[calc(28px*max(1,var(--zoom,1)))]";
 
 /** A single proportion bar; pinching widens it until its thin slices can be seen. */
 export function ZoomBar({ className, children }: { className: string; children: ReactNode }) {

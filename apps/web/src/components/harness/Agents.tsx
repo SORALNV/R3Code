@@ -127,7 +127,7 @@ export function Agents({
       )}
       <div
         ref={view}
-        className="min-h-0 flex-1 overflow-auto [container-type:inline-size] [scrollbar-width:thin]"
+        className="min-h-0 flex-1 overflow-auto data-panning:cursor-grabbing [container-type:inline-size] [scrollbar-width:thin]"
       >
         {(failed || unavailable || truncated) && (
           <div className="sticky left-0 flex w-[100cqw] flex-wrap items-center gap-2 px-4 py-1 text-muted-foreground">
@@ -152,7 +152,7 @@ export function Agents({
             {timed.length > 0 && (
               <div
                 aria-hidden
-                className="sticky top-0 z-10 flex justify-between border-b border-border bg-background font-mono text-2xs text-muted-foreground"
+                className="sticky top-0 z-10 flex select-none justify-between border-b border-border bg-background font-mono text-2xs text-muted-foreground"
               >
                 {[0, 0.25, 0.5, 0.75, 1].map((part) => (
                   <span key={part}>{part ? formatDuration(length * part) : "0s"}</span>
@@ -258,7 +258,7 @@ function Agent({
           {duration === null ? "" : formatDuration(duration)}
         </span>
       </button>
-      <div aria-hidden className="relative h-2">
+      <div aria-hidden className="relative h-2 select-none">
         {width !== null && (
           <div
             className={cn("absolute inset-y-0 min-w-0.5 rounded-sm", color)}

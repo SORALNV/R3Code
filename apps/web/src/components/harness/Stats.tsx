@@ -127,7 +127,10 @@ function TurnChart({ turns, open }: { turns: TurnPoint[]; open: (turn: TurnPoint
             </div>
           ))}
         </div>
-        <div ref={view} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+        <div
+          ref={view}
+          className="min-w-0 flex-1 overflow-x-auto select-none data-panning:cursor-grabbing [scrollbar-width:thin]"
+        >
           <div ref={track} className="flex" style={columnTrack(turns.length, 6)}>
             {turns.map((turn, index) => (
               <button

@@ -99,6 +99,18 @@ const Swimlanes = memo(function Swimlanes({
     step: STEP_WIDTH,
     inset: 16,
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the selected event visible when scrubbing or navigating with the keyboard.
+  useEffect(() => {
+    if (!cursor) return;
+    const node = view.current;
+    const block = node?.querySelector('[aria-current="true"]');
+    if (!node || !block) return;
+    const lane = node.getBoundingClientRect();
+    const rect = block.getBoundingClientRect();
+    if (rect.right <= lane.left || rect.left >= lane.right) {
+      node.scrollBy((rect.left + rect.right - lane.left - lane.right) / 2, 0);
+    }
+  }, [cursor, view]);
   return (
     <div className="flex shrink-0 items-start border-y border-border bg-muted/20 py-2">
       <div className="grid w-16 shrink-0 grid-rows-3 border-r border-border pl-3 font-mono text-2xs leading-6 text-muted-foreground">
@@ -153,36 +165,59 @@ const Swimlanes = memo(function Swimlanes({
   );
 });
 
-export function HistoryButton({ thread, anchors }: { thread: ScopedThreadRef; anchors: string[] }) {
+export function HistoryButton({
+  thread,
+  anchors,
+}: {
+  thread: ScopedThreadRef;
+  anchors: ReturnType<typeof indexTrajectory>["deferred"];
+}) {
   const gt = useGT();
   const history = useThreadHistory(thread);
   const load = useAtomCommand(threadEnvironment.loadEarlierHistory, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const lastRequest = useRef<string | null>(null);
+  const anchor = anchors[0];
   const gap = history.gaps?.[0];
-  if (!history.hasMoreHistory && !gap && !anchors.length) return null;
-  const fetchMore = async () => {
+  const request = anchor
+    ? JSON.stringify(["work", anchor.id, anchor.cursor])
+    : gap
+      ? JSON.stringify(["gap", gap.seamItemId, gap.cursor])
+      : history.hasMoreHistory && history.historyCursor
+        ? "start:" + history.historyCursor
+        : null;
+  const fetchMore = useStableCallback(async () => {
+    if (!request || pending || history.loading) return;
+    lastRequest.current = request;
     setPending(true);
     setFailed(false);
     try {
-      const targets = anchors.length
-        ? anchors.slice(0, 10).map((workAnchorId) => ({ workAnchorId }))
-        : [gap ? { gapSeamItemId: gap.seamItemId } : { throughStart: true }];
-      for (const target of targets) {
-        const result = await load({
-          environmentId: thread.environmentId,
-          input: { threadId: thread.threadId, ...target },
-        });
-        if (result._tag === "Failure" || result.value._tag === "error") {
-          setFailed(true);
-          break;
-        }
-      }
+      const target = anchor
+        ? { workAnchorId: anchor.id }
+        : gap
+          ? { gapSeamItemId: gap.seamItemId }
+          : { throughStart: true };
+      const result = await load({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.threadId, ...target },
+      });
+      if (result._tag === "Failure" || result.value._tag === "error") setFailed(true);
     } catch {
       setFailed(true);
     }
     setPending(false);
-  };
+  });
+
+  // Each response can reveal another gap or deferred turn. Wait for a new cursor
+  // before continuing so a stale page cannot trigger an endless retry loop.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load older pages only while the history view is mounted.
+  useEffect(() => {
+    if (!request || pending || history.loading || history.error || failed) return;
+    if (lastRequest.current !== request) void fetchMore();
+  }, [request, pending, history.loading, history.error, failed, fetchMore]);
+
+  if (!request) return null;
   return (
     <Button
       size="compact"
