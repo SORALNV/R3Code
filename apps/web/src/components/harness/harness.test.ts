@@ -1,3 +1,5 @@
+import { efficiency } from "./efficiency";
+import type { ContextCall } from "./contextModel";
 import type {
   OrchestrationV2ExecutionNode,
   OrchestrationV2ProjectedTurnItem,
@@ -144,6 +146,9 @@ it("splits each turn's context and starts over at a compaction", () => {
     }).points;
   const turns = [turn("one", 0, 2100), turn("two", 1, 120)];
   const [first, before, last] = timeline(turns, false);
+  expect([first!.additions.reply, before!.additions.reply, last!.additions.reply]).toEqual([
+    10, 0, 500,
+  ]);
   expect(first!.parts).toMatchObject({ system: 2090, reasoning: 0, other: 0, reply: 10 });
   expect(before!.parts).toMatchObject({ system: 190, reply: 10 });
   // More text than the harness counts: it dropped some, so the text is scaled to fit.
@@ -185,4 +190,73 @@ it("uses a complete baseline only within its provider thread and counts retained
   expect(points[2]!.parts?.system).toBe(6000);
   for (const point of points)
     expect(Object.values(point.parts!).reduce((a, b) => a + b, 0)).toBe(point.used);
+});
+
+import { analyzeWork, checkKind } from "./workAnalysis";
+
+function work(items: object[], completed = true) {
+  const rows = items.map((item, i) => ({
+    item: {
+      runId: "r",
+      id: String(i),
+      status: "completed",
+      startedAt: at(i),
+      completedAt: at(i + 1),
+      updatedAt: at(i + 1),
+      ...item,
+    },
+  })) as unknown as OrchestrationV2ProjectedTurnItem[];
+  return analyzeWork(rows, [], new Set(completed ? ["r"] : []), 0);
+}
+const edit = { type: "file_change", fileName: "app.ts" };
+const testCommand = { type: "command_execution", input: "pnpm test", exitCode: 0 };
+it("requires evidence of a check after the edit and distinguishes a missing status", () => {
+  expect(checkKind("echo pnpm test")).toBeNull();
+  expect(checkKind("pnpm test || true")).toBeNull();
+  expect(checkKind("cd apps/web && pnpm exec vp test run")).toBe("test");
+  const result = work([testCommand, edit, { type: "subagent", prompt: "test it", result: "done" }]);
+  expect(result.warnings).toContainEqual({ itemId: "1", kind: "unchecked" });
+  expect(result.checks[0]?.current).toBe(false);
+  expect(work([edit], false).warnings).toEqual([]);
+  expect(work([edit, testCommand]).warnings).toEqual([]);
+  expect(work([edit, { ...testCommand, exitCode: undefined }]).checks[0]?.status).toBe("unknown");
+  expect(work([{ ...edit, completedAt: at(3) }, testCommand]).checks[0]?.current).toBe(false);
+});
+it("distinguishes repeated retries from edit and verify cycles and bounds warnings", () => {
+  const fail = { ...testCommand, exitCode: 1 };
+  const retries = work(Array.from({ length: 6 }, () => ({ ...fail })));
+  expect(retries.retries).toBe(5);
+  expect(retries.warnings.map((w) => w.kind)).toEqual(["repeat"]);
+  const cycles = work([edit, fail, edit, fail, edit, fail]);
+  expect(cycles.warnings.map((w) => w.kind)).toEqual(["cycle"]);
+  expect(cycles.retries).toBe(0);
+  expect(work([edit, fail, edit, fail, edit, testCommand, edit, fail]).warnings).toEqual([]);
+  const reads = work(
+    Array.from({ length: 12 }, () => ({
+      type: "command_execution",
+      input: "cat a",
+      output: "x".repeat(2000),
+    })),
+  );
+  expect(reads.warnings.map((w) => w.kind)).toEqual(["duplicate", "exploring"]);
+});
+
+it("counts only identical reads within a stable sequence and flags overlapping costs", () => {
+  const calls = ["a", "a", "b", "edit", "b", "b"].map((value, i) => ({
+    itemId: String(i),
+    name: "Read",
+    turn: 1,
+    call: 10,
+    result: value === "edit" ? 0 : 8000,
+    item: {
+      id: String(i),
+      type: "dynamic_tool",
+      toolName: value === "edit" ? "Edit" : "Read",
+      input: { path: "f" },
+      output: value,
+      status: "completed",
+      updatedAt: at(i),
+    } as unknown as ContextCall["item"],
+  }));
+  expect(efficiency(calls)).toMatchObject({ large: 40000, reread: 16000, duplicates: 24000 });
 });

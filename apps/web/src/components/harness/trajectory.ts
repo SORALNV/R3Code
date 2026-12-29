@@ -1,3 +1,4 @@
+import { commandStatus } from "./workTools";
 import {
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
@@ -9,15 +10,22 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
-export type Role = "USER" | "ASSISTANT" | "TOOL";
+export type Role = "USER" | "ASSISTANT" | "THINKING" | "TOOL";
 
-function roleOf(item: Item): Role | null {
+function roleOf(item: Item, thinking: boolean): Role | null {
   if (turnItemIsWorkspacePreparation(item) || turnItemIsWithdrawnReply(item)) return null;
   switch (item.type) {
     case "user_message":
       return item.inputIntent === "queued_turn" && item.status === "pending" ? null : "USER";
     case "assistant_message":
       return "ASSISTANT";
+    case "proposed_plan":
+    case "compaction":
+      return thinking ? "ASSISTANT" : null;
+    case "reasoning":
+      return thinking && (item.text.trim() || item.textOmitted || item.streaming)
+        ? "THINKING"
+        : null;
     case "command_execution":
     case "file_change":
     case "file_search":
@@ -30,7 +38,8 @@ function roleOf(item: Item): Role | null {
   }
 }
 
-export function indexTrajectory(rows: readonly Row[]) {
+/** `thinking` adds reported reasoning; thread stats leave it out. */
+export function indexTrajectory(rows: readonly Row[], { thinking = false } = {}) {
   const turns = new Map<string, number>();
   const entries = [];
   const deferred = [];
@@ -39,7 +48,7 @@ export function indexTrajectory(rows: readonly Row[]) {
   for (const row of rows) {
     const { item } = row;
     if (item.deferredWork) deferred.push(row.sourceItemId);
-    const role = roleOf(item);
+    const role = roleOf(item, thinking);
     if (!role) continue;
     const key = item.runId ?? (role === "USER" || !current ? item.id : null);
     if (key !== null) {
@@ -66,6 +75,7 @@ function toolData(item: Item) {
         name: item.toolName ?? item.title ?? item.type,
         payload: item.input,
         result: turnItemOutputText(item),
+        exitCode: commandStatus(item),
       };
     case "file_change": {
       const { fileName, operation, changes, oldStr, newStr, diffStr, additions, deletions } = item;
@@ -114,15 +124,22 @@ export function stringify(value: unknown, pretty = false): string {
 
 function describe(item: Item) {
   const tool = toolData(item);
-  const text = item.type === "assistant_message" || item.type === "user_message" ? item.text : "";
+  const text =
+    item.type === "assistant_message" || item.type === "user_message" || item.type === "reasoning"
+      ? item.text
+      : item.type === "proposed_plan"
+        ? item.markdown
+        : item.type === "compaction"
+          ? (item.summary ?? item.title ?? item.type)
+          : "";
   const start = item.startedAt;
   const end = item.completedAt;
   const duration =
     start && end ? DateTime.toEpochMillis(end) - DateTime.toEpochMillis(start) : null;
   const failed =
     item.status === "failed" ||
-    (item.type === "command_execution" &&
-      (item.outputIndicatesFailure || (item.exitCode != null && item.exitCode !== 0))) ||
+    (tool?.exitCode != null && tool.exitCode !== 0) ||
+    (item.type === "command_execution" && item.outputIndicatesFailure) ||
     (item.type === "dynamic_tool" &&
       typeof item.output === "object" &&
       item.output !== null &&
@@ -132,7 +149,7 @@ function describe(item: Item) {
     id: item.id,
     runId: item.runId,
     type: item.type,
-    streaming: item.type === "assistant_message" && item.streaming,
+    streaming: (item.type === "assistant_message" || item.type === "reasoning") && item.streaming,
     status: failed ? "failed" : item.status,
     startedAt: start && DateTime.formatIso(start),
     completedAt: end && DateTime.formatIso(end),

@@ -1,3 +1,4 @@
+import { WarningButton } from "./WorkInsights";
 import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -195,9 +196,14 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
 export function Telemetry({
   thread,
   context,
+  onOpenWarnings,
   onToggleTrajectory,
   onOpenContext,
-}: Props & { onToggleTrajectory: () => void; onOpenContext: () => void }) {
+}: Props & {
+  onOpenWarnings?: () => void;
+  onToggleTrajectory: () => void;
+  onOpenContext: () => void;
+}) {
   const gt = useGT();
   const [usageOpen, setUsageOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -253,6 +259,7 @@ export function Telemetry({
       </Popover>
       {usage.latestSpeed === null ? null : <span>{speed(usage.latestSpeed)}</span>}
       <div className="ml-auto flex h-full items-center gap-3">
+        {onOpenWarnings && <WarningButton thread={thread} onClick={onOpenWarnings} />}
         {(
           [
             [MessagesSquareIcon, stats.turns, stats.partialTurns, gt`turns`],

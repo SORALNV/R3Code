@@ -93,6 +93,7 @@ function content(item: Item): Content {
 /** Whether the synced item left out text that is part of the context. */
 export function needsDetail(item: Item) {
   if (item.status === "running" || item.status === "pending") return false;
+  if (item.type === "dynamic_tool" && item.outputExpired) return false;
   switch (item.type) {
     case "command_execution":
     case "dynamic_tool":
@@ -123,6 +124,7 @@ type Window = {
   /** False once some of its items are not loaded. */
   known: boolean;
   missingDetails: number;
+  expired: number;
   afterSize: number | null;
   summary: number;
   sums: Content;
@@ -134,6 +136,7 @@ type Window = {
 const emptyWindow = (known: boolean): Window => ({
   known,
   missingDetails: 0,
+  expired: 0,
   afterSize: null,
   summary: 0,
   sums: { handoff: 0, user: 0, reply: 0, call: 0, result: 0 },
@@ -213,7 +216,8 @@ export function contextTimeline({
       max,
       threshold: usage?.autoCompactThreshold ?? null,
       known: window.known,
-      pending: window.missingDetails > 0,
+      pending: window.missingDetails > 0 || window.expired > 0,
+      expired: window.expired,
       missingDetails: window.missingDetails,
       afterSize: window.afterSize,
       summary: window.summary,
@@ -241,7 +245,7 @@ export function contextTimeline({
             compacted: true,
             usage: null,
             turnUsage: null,
-            itemId: null as string | null,
+            itemId: item.id as string | null,
           });
         }
         window = emptyWindow(complete);
@@ -261,6 +265,7 @@ export function contextTimeline({
           unresolved.push(row);
         }
       }
+      if (full.type === "dynamic_tool" && full.outputExpired) window.expired++;
       const added = content(full);
       window.sums.handoff += added.handoff;
       window.sums.user += added.user;
@@ -272,8 +277,8 @@ export function contextTimeline({
       if (added.call || added.result) {
         window.calls.push({
           itemId: item.id,
-          name: describeItem(item).name || item.type,
-          item,
+          name: describeItem(full).name || full.type,
+          item: full,
           turn: number,
           call: added.call,
           result: added.result,
@@ -309,7 +314,19 @@ export function contextTimeline({
       baselines.set(point.thread, Math.min(baselines.get(point.thread) ?? Infinity, rest));
   }
 
+  // Windows share one append-only call array. Capture disjoint ranges rather
+  // than copying the entire context for each chart column.
+  const previous = new Map<Call[], (typeof raw)[number]>();
   const points = raw.map((entry) => {
+    const prior = previous.get(entry.calls);
+    previous.set(entry.calls, entry);
+    const contributors = entry.calls.slice(prior?.count ?? 0, entry.count);
+    const additions = { ...entry.sums };
+    if (prior)
+      for (const key of Object.keys(additions) as (keyof Content)[])
+        additions[key] -= prior.sums[key];
+    const thoughtAdded = entry.reasoning - (prior?.reasoning ?? 0);
+
     const { sums, reasoning, known, pending, calls: _calls, count: _count, ...point } = entry;
     let parts: Parts | null = null;
     let trimmed = false;
@@ -359,7 +376,7 @@ export function contextTimeline({
         };
       }
     }
-    return { ...point, known, pending, parts, trimmed };
+    return { ...point, known, pending, parts, trimmed, contributors, additions, thoughtAdded };
   });
   const latest = raw.findLast((point) => point.kind === "turn");
   return {

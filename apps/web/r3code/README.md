@@ -40,6 +40,26 @@ T3 Connect の認証は ClerkKit を使い、公式アプリと別のキーチ�
 
 Chat と Trajectory の隣の **Stats** は、開いているスレッドを集計します。作業時間・出力・平均速度・キャッシュ率、時間の内訳(生成、ツール、あなたの応答待ち、コンテキスト圧縮)、ターンごとの時間・速度・コンテキスト量、時間がかかったツール呼び出し、ツール別とモデル別の表を表示します。グラフの列や呼び出しをクリックすると Trajectory の該当位置を開きます。時間とトークンはスレッド全体が対象です。ツール名と時間がかかった呼び出しは読み込み済みの履歴だけが対象で、**Load more history** で広げられます。
 
+Stats の作業サマリーでは、繰り返し失敗したコマンド、再試行の時間、編集後のテストや型チェックの結果を確認できます。警告や作業フェーズは履歴からの推定です。成功は判別できたコマンドの終了コードが 0 だったことを表します。読み上げは対応環境でボタンを押したときだけ動作します。
+
+## Trajectory と Agents
+
+Trajectory で時間スライダーやレーンを操作すると、対象のステップに移動します。連続した読み取りや検索はまとめて表示します。行を開くと引数、結果、利用できる差分を確認できます。Thinking は有効にしたときに受信済みの内容だけを表示します。ビューにフォーカスがあるときのキー操作は次のとおりです。
+
+- `/` で検索、`J` と `K` で次と前のイベントに移動
+- `E` で次のエラー、`W` で次の警告、`[` と `]` で前と次のエージェントに移動
+- スペースで詳細を開閉、Esc で閉じて選択を解除
+
+Agents では、観測できた親子関係、実行時間、同時実行数を確認し、子のスレッドを開けます。最大 40 スレッド、300 エージェントまで取得します。子スレッドのトークン数はそのスレッド全体の値です。
+
+Context のグラフを選ぶと、前回の計測または圧縮以降に増えた内容と、消費量の大きいツールを確認できます。重複、再読み込み、失敗、大きな出力には重なりがあります。推定値を足しても削減できる量にはなりません。
+
+## Analytics とデータの持ち出し
+
+サイドバーの Analytics で対象範囲を選んで分析を開始します。接続先のスレッド一覧から 10、25、50 件単位で取得し、ハーネス、モデル、推論強度、プロジェクト、期間で比較できます。再読み込み率の対象は、直近の履歴で確認できた同一ターン内の読み取りです。類似検索とグループ分けには端末内で計算したテキストとツールの特徴を使います。
+
+Trajectory の Export はフィルター後のイベントを JSON、JSONL、Markdown で保存します。既定でツール結果を除き、機密情報、ホームパス、環境変数をマスクします。自動検出には漏れがあり得るため、共有前に内容を確認してください。Analytics のファイル読み込みは 5 MB までの JSON、JSONL に対応し、端末内のメモリで処理します。R3Code のほか、messages、ShareGPT、SWE-agent 形式の一部を読み込めます。
+
 ## グラフの拡大
 
 Context と Stats のグラフ、内訳の帯、Trajectory のレーン、Settings の Usage グラフは、トラックパッドのピンチか ⌘ を押しながらのスクロールで拡大・縮小できます。棒グラフと Usage グラフは右上のボタンでも操作できます。変わるのは横幅だけで、短い期間を大きく見るか、長い期間をまとめて見るかを選べます。拡大中は横にスクロールします。
@@ -70,16 +90,16 @@ DYLD_LIBRARY_PATH="$PWD/auth/.build/release" MACOSX_DEPLOYMENT_TARGET=14.0 cargo
 
 リポジトリルートから見た変更範囲はすべて `apps/web/` 内です。
 
-| 場所                      | ファイルと役割                                                                                                                                                                                                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/components/`         | `ChatView.tsx` にタブとバーを配置。 `HostedEmptyState.tsx` は R3Code のときだけ専用ホームを表示                                                                                                                                                                              |
-| `src/components/harness/` | `Telemetry.tsx`, `metrics.ts`, `usage.ts`, `records.ts`, `Stats.tsx`, `turnStats.ts`, `ContextView.tsx`, `contextData.ts`, `contextModel.ts`, `parts.tsx`, `zoom.tsx`, `TrajectoryView.tsx`, `EventRows.tsx`, `trajectory.ts`, `harness.test.ts`, `Harness.browser.test.tsx` |
-| `src/components/usage/`   | `UsageProviderChart.tsx` に拡大操作を追加                                                                                                                                                                                                                                    |
-| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                                                                                                                                   |
-| `src/speech/`             | `appleSpeech.ts`, `browserVoiceInput.ts`, `voiceConsent.ts` で R3Code の Apple Speech を接続                                                                                                                                                                                 |
-| `src/`                    | `index.css`, `branding.ts`, `hostedPairing.ts`, `cloud/dpop.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携                                                                                                  |
-| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `icon.swift`, `package.sh`, `src/speech.rs`, `.gitignore`, `README.md`                                                                                              |
-| `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`, `Sources/Connect/DeviceProof.swift`                                                                                                                                                                    |
+| 場所                      | ファイルと役割                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/components/`         | `ChatView.tsx` にタブとバーを配置。`Sidebar.tsx` に Analytics を配置。 `HostedEmptyState.tsx` は R3Code のときだけ専用ホームを表示                                                                                                                                                                                                                                                               |
+| `src/components/harness/` | `Agents.tsx`, `Analytics.tsx`, `WorkInsights.tsx`, `DatasetPanel.tsx`, `ExportButton.tsx`, `ContextEfficiency.tsx`, `Telemetry.tsx`, `metrics.ts`, `usage.ts`, `records.ts`, `Stats.tsx`, `turnStats.ts`, `ContextView.tsx`, `contextData.ts`, `contextModel.ts`, `parts.tsx`, `zoom.tsx`, `TrajectoryView.tsx`, `EventRows.tsx`, `trajectory.ts`, `harness.test.ts`, `Harness.browser.test.tsx` |
+| `src/components/usage/`   | `UsageProviderChart.tsx` に拡大操作を追加                                                                                                                                                                                                                                                                                                                                                        |
+| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                                                                                                                                                                                                                                                       |
+| `src/speech/`             | `appleSpeech.ts`, `browserVoiceInput.ts`, `voiceConsent.ts` で R3Code の Apple Speech を接続                                                                                                                                                                                                                                                                                                     |
+| `src/`                    | `index.css`, `branding.ts`, `hostedPairing.ts`, `cloud/dpop.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携                                                                                                                                                                                                                      |
+| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `icon.swift`, `package.sh`, `src/speech.rs`, `.gitignore`, `README.md`                                                                                                                                                                                                                  |
+| `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`, `Sources/Connect/DeviceProof.swift`                                                                                                                                                                                                                                                                                        |
 
 ## 表示値の読み方
 

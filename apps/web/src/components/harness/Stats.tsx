@@ -1,3 +1,4 @@
+import { WorkInsights } from "./WorkInsights";
 import { useGT, useMessages } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -259,6 +260,7 @@ export function Stats({
             ],
           ]}
         />
+        <WorkInsights thread={thread} openEvent={openEvent} partial={windowed} />
         {!series.length && (
           <p className="py-8 text-center text-muted-foreground">{gt`No events yet`}</p>
         )}

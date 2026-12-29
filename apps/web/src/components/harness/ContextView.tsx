@@ -1,3 +1,4 @@
+import { ContextEfficiency, Growth } from "./ContextEfficiency";
 import { useGT } from "gt-react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -359,6 +360,7 @@ export function ContextView({
 
   const unknownLabel = (point: ContextPoint) => {
     const count = point.missingDetails;
+    if (point.expired) return gt`Unknown · expired outputs: ${point.expired}`;
     if (!point.known && count) return gt`Unknown · missing history + ${count} incomplete items`;
     if (!point.known) return gt`Unknown · missing history`;
     if (count) return gt`Unknown · incomplete items: ${count}`;
@@ -475,6 +477,8 @@ export function ContextView({
       },
     ];
   });
+  const [selected, setSelected] = useState<string | null>(null);
+  const selection = points.find((p) => p.key === selected);
   const open = (key: string) => {
     const point = points.find((value) => value.key === key);
     if (point?.itemId) openEvent(point.itemId);
@@ -619,7 +623,7 @@ export function ContextView({
                         key="turn"
                         type="button"
                         className="underline-offset-2 hover:underline"
-                        onClick={() => open(point.key)}
+                        onClick={() => setSelected(point.key)}
                       >
                         {name(point)}
                       </button>,
@@ -645,7 +649,17 @@ export function ContextView({
                     ? undefined
                     : { value: currentLimit, name: gt`Current context limit` }
                 }
-                onOpen={open}
+                onOpen={setSelected}
+              />
+            )}
+            {selection && (
+              <Growth
+                point={selection}
+                label={
+                  name(selection) + " · " + compact(selection.used) + " tok " + delta(selection)
+                }
+                openEvent={openEvent}
+                close={() => setSelected(null)}
               />
             )}
           </Section>
@@ -678,6 +692,7 @@ export function ContextView({
             />
           </Section>
         )}
+        <ContextEfficiency calls={data.calls} openEvent={openEvent} />
         {latest && <ToolContext calls={data.calls} used={latest.used} openEvent={openEvent} />}
         <p className="text-2xs text-muted-foreground">
           {gt`Totals are what the harness reports. The make-up is estimated from the text since the last compaction and from reported thinking tokens. System and tool definitions are the smallest rest seen in the thread; whatever else is not in the text counts as other. Subagents are not included.`}

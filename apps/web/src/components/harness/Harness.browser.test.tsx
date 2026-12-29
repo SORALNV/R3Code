@@ -90,11 +90,65 @@ it("switches from telemetry to lanes, inspects a tool and searches its result", 
   using _download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   using urls = vi.spyOn(URL, "createObjectURL");
   await userEvent.click(screen.getByRole("button", { name: "Export" }));
+  await expect.element(page.getByLabelText("Export preview")).not.toHaveTextContent("Contents");
+  await userEvent.click(page.getByRole("switch", { name: "Include tool output" }));
+  await userEvent.click(page.getByRole("button", { name: "Download" }));
+  await userEvent.keyboard("{Escape}");
   const blob = urls.mock.calls.at(-1)?.[0];
   if (!(blob instanceof Blob)) throw new Error("Missing export");
-  expect(JSON.parse(await blob.text())).toMatchObject([
+  expect(JSON.parse(await blob.text()).events).toMatchObject([
     { turn: 2, role: "TOOL", name: "read_file", result: "Contents", durationMs: 2000 },
   ]);
   await userEvent.click(screen.getByRole("button", { name: "Chat" }));
   await expect.element(screen.getByRole("searchbox")).not.toBeInTheDocument();
+});
+
+import { AnalyticsLauncher } from "./AnalyticsLauncher";
+import { WorkInsights } from "./WorkInsights";
+
+it("opens the analytics dashboard without a thread and previews an in-memory dataset", async () => {
+  await using screen = await render(<AnalyticsLauncher thread={null} />);
+  await userEvent.click(screen.getByRole("button", { name: "Analytics" }));
+  await expect.element(page.getByRole("button", { name: "Choose file" })).toBeInTheDocument();
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  await userEvent.upload(
+    input,
+    new File(
+      [JSON.stringify({ messages: [{ role: "user", content: "review the widget" }] })],
+      "task.json",
+      { type: "application/json" },
+    ),
+  );
+  await expect.element(page.getByText("review the widget").first()).toBeInTheDocument();
+  await userEvent.click(page.getByRole("button", { name: "Clear" }));
+  await expect.element(page.getByText("review the widget")).not.toBeInTheDocument();
+});
+
+it("links repeated failures back to the command and shows the latest check", async () => {
+  const fixture = makeStreamingTimelineFixture("Streaming");
+  const items = Array.from({ length: 3 }, (_, i) => ({
+    ...fixture.visibleTurnItems[0]!,
+    item: {
+      ...fixture.visibleTurnItems[0]!.item,
+      id: "cmd-" + i,
+      type: "command_execution",
+      input: "pnpm test",
+      exitCode: 1,
+      status: "failed",
+    },
+  })) as unknown as typeof fixture.visibleTurnItems;
+  using _timeline = vi
+    .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+    .mockReturnValue(Atom.make(items));
+  const open = vi.fn();
+  await using screen = await render(
+    <WorkInsights
+      partial={false}
+      thread={{ threadId: fixture.threadId, environmentId: EnvironmentId.make("test") }}
+      openEvent={open}
+    />,
+  );
+  await expect.element(screen.getByText("pnpm test")).toBeVisible();
+  await userEvent.click(screen.getByText("Repeated command failures"));
+  expect(open).toHaveBeenCalledWith("cmd-2");
 });

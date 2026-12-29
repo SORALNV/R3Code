@@ -1,3 +1,4 @@
+import { Agents } from "./harness/Agents";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -4354,6 +4355,14 @@ export default function ChatView(props: ChatViewProps) {
                 openEvent={(itemId) => changeView("trajectory", itemId)}
               />
             )}
+            {harnessThread && harnessView === "agents" && (
+              <Agents
+                key={routeThreadKey}
+                thread={harnessThread}
+                bottom={composerTimelineInset}
+                openEvent={(itemId) => changeView("trajectory", itemId)}
+              />
+            )}
             {harnessThread && harnessView === "stats" && (
               <Stats
                 key={routeThreadKey}
@@ -4852,6 +4861,7 @@ export default function ChatView(props: ChatViewProps) {
                           key={routeThreadKey}
                           thread={harnessThread}
                           context={activeContextWindow}
+                          onOpenWarnings={() => changeView("stats")}
                           onOpenContext={() => changeView("context")}
                           onToggleTrajectory={() =>
                             changeView(harnessView === "trajectory" ? "chat" : "trajectory")
