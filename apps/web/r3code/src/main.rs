@@ -1,4 +1,5 @@
 mod auth;
+mod speech;
 
 use std::{borrow::Cow, path::PathBuf};
 use tauri::{
@@ -75,7 +76,11 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![auth::connect])
+        .invoke_handler(tauri::generate_handler![
+            auth::connect,
+            speech::speech,
+            speech::transcribe
+        ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("R3Code · Unofficial remote client")

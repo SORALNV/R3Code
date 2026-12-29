@@ -4,18 +4,23 @@ import {
   keptProviderTurns,
   type ContextWindowSnapshot,
 } from "@t3tools/client-runtime/state/context-window";
-import { useEffect, useState } from "react";
-import { GaugeIcon, WrenchIcon, MessagesSquareIcon } from "lucide-react";
+import { useState } from "react";
 import {
-  useAssistantMessageText,
-  useThreadHistory,
-  useThreadOutline,
-  useThreadVisibleTurnItems,
-  useTimelineVisibleTurnItems,
-} from "~/state/entities";
+  DatabaseIcon,
+  FootprintsIcon,
+  GaugeIcon,
+  MessagesSquareIcon,
+  WrenchIcon,
+} from "lucide-react";
+import { useThreadOutline } from "~/state/entities";
+import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
-import { breakdown, generationClock, tokenDetails } from "./metrics";
-import { indexTrajectory, missingValue } from "./trajectory";
+import { useContextData } from "./contextData";
+import { PARTS } from "./contextModel";
+import { partColor, usePartLabels } from "./ContextView";
+import { tokenDetails } from "./metrics";
+import { useThreadStats } from "./records";
+import { missingValue } from "./trajectory";
 
 type Props = { thread: ScopedThreadRef; context: ContextWindowSnapshot | null };
 const count = (value: number | null | undefined) =>
@@ -25,93 +30,108 @@ const compact = (value: number | null | undefined) =>
     ? missingValue
     : value < 1000
       ? count(value)
-      : Number((value / 1000).toFixed(1)) + "k";
+      : value < 1_000_000
+        ? Number((value / 1000).toFixed(1)) + "k"
+        : Number((value / 1_000_000).toFixed(1)) + "M";
 
-function useHarnessMetrics(thread: ScopedThreadRef) {
+type Stats = ReturnType<typeof useThreadStats>;
+
+const tokens = (value: number | null) => (value == null ? missingValue : count(value) + " tok");
+const speed = (value: number | null) =>
+  value == null ? missingValue : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
+
+function Rows({ rows }: { rows: ReadonlyArray<readonly [string, string]> }) {
+  return (
+    <dl className="space-y-1.5">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex justify-between gap-8">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Usage({ stats }: { stats: Stats }) {
+  const gt = useGT();
+  const { usage, partialUsage, partialSteps } = stats;
+  const more = partialUsage ? "+" : "";
+  const notes = [
+    usage.estimated &&
+      gt`Turns without reported usage add an output estimate from text. Their input is not counted.`,
+    usage.subagents && gt`Subagent tokens are not included.`,
+    gt`A running turn is added when it finishes. Speed leaves out tool and approval time.`,
+  ].filter((note) => note !== false);
+  return (
+    <div className="space-y-2.5 text-xs tabular-nums">
+      <div className="flex justify-between gap-8 border-b border-border pb-2.5 text-sm font-medium">
+        <span className="flex items-center gap-2">
+          <DatabaseIcon className="size-4" /> {gt`Token usage`}
+        </span>
+        <span>
+          {usage.total === null
+            ? missingValue
+            : (usage.estimated ? "≈" : "") + tokens(usage.total) + more}
+        </span>
+      </div>
+      <Rows
+        rows={[
+          [gt`Cache hit`, usage.hitRate === null ? missingValue : Math.round(usage.hitRate) + "%"],
+          [gt`Uncached input`, tokens(usage.uncached)],
+          [gt`Cached input`, tokens(usage.cached)],
+          [
+            gt`Output`,
+            usage.estimated
+              ? "≈" + tokens(usage.output) + more
+              : tokens(usage.input === null && !usage.output ? null : usage.output) + more,
+          ],
+        ]}
+      />
+      <div className="border-t border-border pt-2.5">
+        <Rows
+          rows={[
+            [gt`Speed, latest turn`, speed(usage.latestSpeed)],
+            [gt`Speed, average`, speed(usage.averageSpeed)],
+            [gt`Steps`, count(stats.steps) + (partialSteps ? "+" : "")],
+            [gt`Tool calls`, count(stats.tools) + (partialSteps ? "+" : "")],
+          ]}
+        />
+      </div>
+      {notes.map((note) => (
+        <p key={note} className="text-2xs text-muted-foreground">
+          {note}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: () => void }) {
+  const gt = useGT();
+  const labels = usePartLabels();
   const projection = useThreadOutline(thread)?.projection;
-  const rows = useTimelineVisibleTurnItems(thread);
-  const history = useThreadHistory(thread);
-  const index = indexTrajectory(rows);
   const provider = projection?.thread.activeProviderThreadId;
   const turn =
     projection &&
     keptProviderTurns(projection).findLast((t) => !provider || t.providerThreadId === provider);
-  const partial = history.hasMoreHistory || !!history.gaps?.length || index.deferred.length > 0;
-  return { index, partial, turn, provider };
-}
-
-type Metrics = ReturnType<typeof useHarnessMetrics>;
-
-function GenerationSpeed({
-  thread,
-  turn,
-  index,
-}: {
-  thread: ScopedThreadRef;
-  turn: Metrics["turn"];
-  index: Metrics["index"];
-}) {
-  const [clock] = useState(generationClock);
-  const [speed, setSpeed] = useState<{ id: string; value: number | null } | null>(null);
-  const turnId = turn?.id;
-  const running = turn?.status === "running" || turn?.status === "pending";
-  const latest = index.entries.findLast(
-    (e) => e.row.item.providerTurnId === turnId && e.role !== "USER",
-  );
-  const message = latest?.row.item.type === "assistant_message" ? latest.row.item : null;
-  const messageId = message?.id;
-  const liveText = useAssistantMessageText(message?.streaming ? thread : null, messageId);
-  const length = (liveText ?? message?.text ?? "").length;
-  const totals = turn?.turnTokenUsage;
-  // Turn output already includes reasoning. tokenUsage describes just the last model request.
-  const output =
-    totals?.localCommand || totals?.usageStatus === "unavailable"
-      ? undefined
-      : totals?.outputTokens;
-  const lastOutput = totals?.localCommand ? undefined : turn?.tokenUsage?.outputTokens;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Sample committed stream changes against the browser's monotonic clock.
-  useEffect(() => {
-    if (!turnId) return;
-    const next = clock({
-      turnId,
-      running,
-      messageId,
-      length,
-      output,
-      lastOutput,
-      now: performance.now(),
-    });
-    // oxlint-disable-next-line react/set-state-in-effect -- Publish a completed measurement only after the final text commit.
-    if (!running) setSpeed({ id: turnId, value: next });
-  }, [clock, turnId, running, messageId, length, output, lastOutput]);
-  return !running && speed?.id === turnId && speed?.value != null ? (
-    <span>{speed.value.toFixed(1)} tok/s</span>
-  ) : null;
-}
-
-function Breakdown({ thread, context, metrics }: { metrics: Metrics } & Props) {
-  const gt = useGT();
-  const rows = useThreadVisibleTurnItems(thread);
-  const { input, measuredInput, cached, hitRate, output, reasoning } = tokenDetails(
-    context,
-    metrics.turn,
-  );
-  const estimates = (() => {
-    const compacted = rows.findLastIndex(
-      ({ item }) =>
-        item.type === "compaction" &&
-        item.status === "completed" &&
-        (!metrics.provider || !item.providerThreadId || item.providerThreadId === metrics.provider),
-    );
-    return breakdown(indexTrajectory(rows.slice(compacted + 1)).entries, measuredInput);
-  })();
+  const { input, cached, hitRate, output, reasoning } = tokenDetails(context, turn);
+  const data = useContextData(thread, 600);
+  const latest = data.points.findLast((point) => point.kind === "turn");
   const max = context?.maxTokens || null;
   const parts = [
-    [gt`System / Tools`, estimates.baseline, "bg-violet-500"],
-    [gt`Conversation`, estimates.conversation, "bg-info"],
-    [gt`Tool I/O`, estimates.tools, "bg-warning"],
-    [gt`Free`, max ? context?.remainingTokens : null, "bg-muted-foreground/25"],
-  ] as const;
+    ...PARTS.map(
+      (part) =>
+        [
+          part === "other" && latest && (!latest.known || latest.pending)
+            ? gt`Unknown`
+            : labels[part],
+          latest?.parts?.[part],
+          partColor(part, latest),
+        ] as const,
+    ),
+    [gt`Free`, max ? context?.remainingTokens : null, "bg-muted-foreground/10"] as const,
+  ];
   const threshold = context?.autoCompactThreshold;
   return (
     <div className="space-y-3 text-xs tabular-nums">
@@ -137,16 +157,16 @@ function Breakdown({ thread, context, metrics }: { metrics: Metrics } & Props) {
               <span className={"size-2 rounded-sm " + color} />
               {name}
             </dt>
-            <dd className="font-mono">{count(value)}</dd>
+            <dd className="font-mono">{count(value == null ? value : Math.round(value))}</dd>
             <dd className="w-13 text-right font-mono text-muted-foreground">
               {value != null && max ? ((value / max) * 100).toFixed(1) + "%" : missingValue}
             </dd>
           </div>
         ))}
       </dl>
-      <p className="text-2xs text-muted-foreground">
-        {gt`Estimates use loaded text only. Totals may differ from reported usage.`}
-      </p>
+      <Button size="compact" variant="outline" onClick={onOpenContext}>
+        {gt`Show context details`}
+      </Button>
       <dl className="space-y-1.5 border-t border-border pt-3">
         {(
           [
@@ -172,14 +192,24 @@ function Breakdown({ thread, context, metrics }: { metrics: Metrics } & Props) {
   );
 }
 
-export function Telemetry({ thread, context, onTrajectory }: Props & { onTrajectory: () => void }) {
+export function Telemetry({
+  thread,
+  context,
+  onToggleTrajectory,
+  onOpenContext,
+}: Props & { onToggleTrajectory: () => void; onOpenContext: () => void }) {
   const gt = useGT();
-  const metrics = useHarnessMetrics(thread);
-  const { index, partial } = metrics;
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
+  const stats = useThreadStats(thread, usageOpen);
+  const { usage } = stats;
+  const spent = usage.total ?? (usage.output || null);
+  // Without any reported input the number is only the estimated output.
+  const outputOnly = usage.total === null;
   const percent = context?.usedPercentage;
   return (
     <div className="flex h-7 items-center gap-3 overflow-x-auto px-1 font-mono text-2xs whitespace-nowrap text-muted-foreground tabular-nums [scrollbar-width:none]">
-      <Popover>
+      <Popover open={contextOpen} onOpenChange={setContextOpen}>
         <PopoverTrigger>
           <span className="flex h-full items-center gap-1.5 hover:text-foreground">
             <GaugeIcon className="size-3.5" /> {gt`Ctx`} {compact(context?.usedTokens)} /{" "}
@@ -198,28 +228,50 @@ export function Telemetry({ thread, context, onTrajectory }: Props & { onTraject
           </span>
         </PopoverTrigger>
         <PopoverPopup side="top" align="start" width="md">
-          <Breakdown thread={thread} context={context} metrics={metrics} />
+          <Breakdown
+            thread={thread}
+            context={context}
+            onOpenContext={() => {
+              setContextOpen(false);
+              onOpenContext();
+            }}
+          />
         </PopoverPopup>
       </Popover>
-      <GenerationSpeed thread={thread} index={index} turn={metrics.turn} />
-      <button
-        type="button"
-        onClick={onTrajectory}
-        className="ml-auto flex h-full items-center gap-1 hover:text-foreground"
-      >
-        <MessagesSquareIcon className="size-3" />
-        {index.turns}
-        {partial ? "+" : ""} {gt`turns`}
-      </button>
-      <button
-        type="button"
-        onClick={onTrajectory}
-        className="flex h-full items-center gap-1 hover:text-foreground"
-      >
-        <WrenchIcon className="size-3" />
-        {index.calls}
-        {partial ? "+" : ""} {gt`tools`}
-      </button>
+      <Popover open={usageOpen} onOpenChange={setUsageOpen}>
+        <PopoverTrigger>
+          <span className="flex h-full items-center gap-1.5 hover:text-foreground">
+            <DatabaseIcon className="size-3" />
+            {usage.estimated ? "≈" : ""}
+            {compact(spent)}
+            {stats.partialUsage ? "+" : ""} {outputOnly && spent !== null ? gt`tok out` : "tok"}
+          </span>
+        </PopoverTrigger>
+        <PopoverPopup side="top" align="start" width="md">
+          <Usage stats={stats} />
+        </PopoverPopup>
+      </Popover>
+      {usage.latestSpeed === null ? null : <span>{speed(usage.latestSpeed)}</span>}
+      <div className="ml-auto flex h-full items-center gap-3">
+        {(
+          [
+            [MessagesSquareIcon, stats.turns, stats.partialTurns, gt`turns`],
+            [FootprintsIcon, stats.steps, stats.partialSteps, gt`steps`],
+            [WrenchIcon, stats.tools, stats.partialSteps, gt`tools`],
+          ] as const
+        ).map(([Icon, value, partial, label]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={onToggleTrajectory}
+            className="flex h-full items-center gap-1 hover:text-foreground"
+          >
+            <Icon className="size-3" />
+            {value.toLocaleString()}
+            {partial ? "+" : ""} {label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

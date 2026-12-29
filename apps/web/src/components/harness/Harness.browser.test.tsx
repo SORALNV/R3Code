@@ -9,7 +9,7 @@ import { render } from "../../../test/render";
 import { environmentThreadDetails } from "../../state/threads";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import { Telemetry } from "./Telemetry";
-import { HarnessTabs, Trajectory } from "./TrajectoryView";
+import { HarnessTabs, Trajectory, type HarnessView } from "./TrajectoryView";
 
 it("switches from telemetry to lanes, inspects a tool and searches its result", async () => {
   const fixture = makeStreamingTimelineFixture("Streaming");
@@ -36,12 +36,19 @@ it("switches from telemetry to lanes, inspects a tool and searches its result", 
     updatedAt: fixture.time(7),
   });
   function Panel() {
-    const [open, setOpen] = useState(false);
+    const [view, setView] = useState<HarnessView>("chat");
     return (
       <div className="flex h-128 w-full flex-col">
-        <HarnessTabs active={open} onChange={setOpen} />
-        {open && <Trajectory thread={thread} bottom={0} />}
-        <Telemetry thread={thread} context={context} onTrajectory={() => setOpen(true)} />
+        <HarnessTabs view={view} onChange={setView} />
+        {view === "trajectory" && <Trajectory thread={thread} bottom={0} />}
+        <Telemetry
+          thread={thread}
+          context={context}
+          onOpenContext={() => setView("context")}
+          onToggleTrajectory={() =>
+            setView((value) => (value === "trajectory" ? "chat" : "trajectory"))
+          }
+        />
       </div>
     );
   }
@@ -49,9 +56,13 @@ it("switches from telemetry to lanes, inspects a tool and searches its result", 
   await userEvent.click(screen.getByRole("button", { name: /Ctx 42.1k/ }));
   await expect.element(page.getByText(/75.0%/)).toBeVisible();
   await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("button", { name: /steps/ })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "2 tools" }));
   const lane = screen.getByRole("button", { name: "TOOL read_file · completed", exact: true });
   await expect.element(lane).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "2 tools" }));
+  await expect.element(lane).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "2 tools" }));
   await userEvent.click(lane);
   await userEvent.click(screen.getByRole("button", { name: /index.ts/ }));
   await expect.element(screen.getByText("Payload")).toBeVisible();
@@ -60,6 +71,18 @@ it("switches from telemetry to lanes, inspects a tool and searches its result", 
   const width = lane.element().getBoundingClientRect().width;
   await userEvent.click(screen.getByRole("button", { name: "Duration" }));
   expect(lane.element().getBoundingClientRect().width).toBeGreaterThan(width);
+  const zoomed = () => lane.element().getBoundingClientRect().width;
+  const before = zoomed();
+  await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(zoomed()).toBeGreaterThan(before);
+  await userEvent.click(screen.getByRole("button", { name: "Show all" }));
+  expect(zoomed()).toBeCloseTo(before, 0);
+  lane
+    .element()
+    .dispatchEvent(
+      new WheelEvent("wheel", { ctrlKey: true, deltaY: -50, bubbles: true, cancelable: true }),
+    );
+  expect(zoomed()).toBeGreaterThan(before);
   await userEvent.click(screen.getByRole("button", { name: "2 Calls" }));
   expect(screen.container.querySelectorAll("[data-event]")).toHaveLength(2);
   await screen.getByRole("searchbox").fill("contents");

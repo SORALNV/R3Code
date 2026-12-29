@@ -5,6 +5,16 @@ if (window === window.top && location.protocol === "tauri:" && location.hostname
       relayUrl: "__PUBLIC_RELAY__",
       proof: (operation) => window.__TAURI_INTERNALS__.invoke("connect", { action: "proof:" + operation }),
       connect: (action) => window.__TAURI_INTERNALS__.invoke("connect", { action }),
+      appleSpeech: Object.freeze({
+        supportedLocales: async () => {
+          const reply = await window.__TAURI_INTERNALS__.invoke("speech", { action: "available" });
+          return reply.ok ? reply.value.split(",").filter(Boolean) : [];
+        },
+        prepare: (locale) =>
+          window.__TAURI_INTERNALS__.invoke("speech", { action: "prepare:" + locale }),
+        transcribe: ({ locale, pcm }) =>
+          window.__TAURI_INTERNALS__.invoke("transcribe", pcm, { headers: { "x-locale": locale } }),
+      }),
     }),
   });
 }

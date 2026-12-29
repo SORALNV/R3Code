@@ -11,6 +11,7 @@ import {
   formatUsd,
 } from "@t3tools/shared/usageFormat";
 import { formatRelativeHourShort } from "@t3tools/shared/usageFormatCopy";
+import { useZoom, ZoomButtons } from "../harness/zoom";
 import { cn } from "~/lib/utils";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import { observeResize } from "~/lib/observeResize";
@@ -231,6 +232,27 @@ function buildChart(
   return { columns, scale, stepX, paths: paths.toSorted((a, b) => b.total - a.total) };
 }
 
+// Zooming widens the track, which makes room for more dates: the ends and middle, then each halving.
+const DATE_SLOTS = 16;
+const DATE_TIERS = [
+  { every: 8, className: "" },
+  { every: 4, className: "hidden @min-[62.5rem]:inline" },
+  { every: 2, className: "hidden @min-[100rem]:inline" },
+  { every: 1, className: "hidden @min-[200rem]:inline" },
+];
+
+function dateLabels(count: number) {
+  const labels = new Map<number, string>();
+  if (count === 0) return [];
+  for (const { every, className } of DATE_TIERS) {
+    for (let slot = 0; slot <= DATE_SLOTS; slot += every) {
+      const index = Math.round((slot / DATE_SLOTS) * (count - 1));
+      if (!labels.has(index)) labels.set(index, className);
+    }
+  }
+  return Array.from(labels, ([index, className]) => ({ index, className }));
+}
+
 function UsageChartTooltip({
   tooltipRef,
   label,
@@ -332,15 +354,19 @@ function UsageChartPlot({
     const tooltipHeight = tooltip.offsetHeight;
     const plotWidth = plot.clientWidth;
     const plotHeight = plot.clientHeight;
+    // Zoomed in, only part of the plot is in view.
+    const scroller = plot.closest<HTMLElement>("[data-zoom-view]");
+    const start = scroller?.scrollLeft ?? 0;
+    const end = scroller ? start + scroller.clientWidth : plotWidth;
     const preferredLeft =
-      hoverPosition.x + gap + tooltipWidth <= plotWidth
+      hoverPosition.x + gap + tooltipWidth <= end
         ? hoverPosition.x + gap
         : hoverPosition.x - gap - tooltipWidth;
     const preferredTop =
       hoverPosition.y + gap + tooltipHeight <= plotHeight
         ? hoverPosition.y + gap
         : hoverPosition.y - gap - tooltipHeight;
-    const left = Math.min(Math.max(0, preferredLeft), Math.max(0, plotWidth - tooltipWidth));
+    const left = Math.min(Math.max(start, preferredLeft), Math.max(start, end - tooltipWidth));
     const top = Math.min(Math.max(0, preferredTop), Math.max(0, plotHeight - tooltipHeight));
     plot.style.setProperty("--usage-tooltip-left", `${left}px`);
     plot.style.setProperty("--usage-tooltip-top", `${top}px`);
@@ -375,7 +401,7 @@ function UsageChartPlot({
   return (
     <div
       ref={plotRef}
-      className="relative h-56 flex-1"
+      className="relative h-56 w-full"
       onMouseMove={handleMove}
       onMouseLeave={() => {
         hoverPositionRef.current = null;
@@ -433,6 +459,11 @@ export function UsageProviderChart({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
+  const { view, track, zoomBy, showAll } = useZoom({
+    count: (resolution === "hour" ? hours : days).length,
+    step: 0,
+    startAtEnd: true,
+  });
   const periods = resolution === "hour" ? hours : days;
   const totals: readonly (DailyTotals | HourlyTotals)[] = resolution === "hour" ? hourly : daily;
   const byPeriod = new Map(
@@ -462,7 +493,10 @@ export function UsageProviderChart({
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex gap-2">
+      <div className="flex justify-end">
+        <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
+      </div>
+      <div className="flex items-start gap-2">
         <div aria-hidden className="relative h-56 w-14 shrink-0">
           {scale.labeled
             ? scale.ticks.map((tick) => (
@@ -477,70 +511,81 @@ export function UsageProviderChart({
             : null}
         </div>
 
-        <UsageChartPlot
-          periods={periods}
-          columns={columns}
-          stepX={stepX}
-          providers={providers}
-          loadingProviders={loadingProviders}
-          format={format}
-          formatTooltipPeriod={formatTooltipPeriod}
+        <div
+          ref={view}
+          data-zoom-view
+          className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]"
         >
-          {scale.ticks.map((tick) => {
-            const y = toY(tick);
-            return (
-              <line
-                key={tick}
-                x1={0}
-                x2={VIEW_WIDTH}
-                y1={y}
-                y2={y}
-                stroke="currentColor"
-                strokeWidth={1}
-                className="text-border"
-                vectorEffect="non-scaling-stroke"
-              />
-            );
-          })}
+          <div
+            ref={track}
+            className="@container flex flex-col gap-1"
+            style={{ width: "calc(100% * var(--zoom, 1))" }}
+          >
+            <UsageChartPlot
+              periods={periods}
+              columns={columns}
+              stepX={stepX}
+              providers={providers}
+              loadingProviders={loadingProviders}
+              format={format}
+              formatTooltipPeriod={formatTooltipPeriod}
+            >
+              {scale.ticks.map((tick) => {
+                const y = toY(tick);
+                return (
+                  <line
+                    key={tick}
+                    x1={0}
+                    x2={VIEW_WIDTH}
+                    y1={y}
+                    y2={y}
+                    stroke="currentColor"
+                    strokeWidth={1}
+                    className="text-border"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
 
-          {paths.map(({ provider, loading, area }) => (
-            <path
-              key={provider}
-              d={area}
-              className={seriesClassName(loading)}
-              fill={PROVIDER_PRESENTATION[provider].color}
-              fillOpacity={0.12}
-            />
-          ))}
-          {paths.map(({ provider, loading, line }) => (
-            <path
-              key={provider}
-              d={line}
-              className={seriesClassName(loading)}
-              fill="none"
-              stroke={PROVIDER_PRESENTATION[provider].color}
-              strokeWidth={2}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </UsageChartPlot>
-      </div>
-
-      <div
-        aria-hidden
-        className="flex justify-between pl-16 text-3xs text-muted-foreground uppercase"
-      >
-        <span>{periods[0] === undefined ? "" : formatPeriod(periods[0])}</span>
-        <span>
-          {periods[Math.floor(periods.length / 2)] === undefined
-            ? ""
-            : formatPeriod(periods[Math.floor(periods.length / 2)] ?? "")}
-        </span>
-        <span>
-          {periods[periods.length - 1] === undefined
-            ? ""
-            : formatPeriod(periods[periods.length - 1] ?? "")}
-        </span>
+              {paths.map(({ provider, loading, area }) => (
+                <path
+                  key={provider}
+                  d={area}
+                  className={seriesClassName(loading)}
+                  fill={PROVIDER_PRESENTATION[provider].color}
+                  fillOpacity={0.12}
+                />
+              ))}
+              {paths.map(({ provider, loading, line }) => (
+                <path
+                  key={provider}
+                  d={line}
+                  className={seriesClassName(loading)}
+                  fill="none"
+                  stroke={PROVIDER_PRESENTATION[provider].color}
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+            </UsageChartPlot>
+            <div aria-hidden className="relative h-4 text-3xs text-muted-foreground uppercase">
+              {dateLabels(periods.length).map(({ index, className }) => (
+                <span
+                  key={index}
+                  className={cn(
+                    "absolute top-0 whitespace-nowrap",
+                    index > 0 &&
+                      (index === periods.length - 1 ? "-translate-x-full" : "-translate-x-1/2"),
+                    className,
+                  )}
+                  style={{ left: `${(index / Math.max(1, periods.length - 1)) * 100}%` }}
+                >
+                  {formatPeriod(periods[index] ?? "")}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* The plot and its axes are hover-only; this carries the same figures for screen readers.

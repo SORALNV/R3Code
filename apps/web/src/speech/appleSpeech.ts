@@ -1,6 +1,19 @@
 import { useSyncExternalStore } from "react";
 
+import { r3 } from "../components/r3code/runtime";
 import { isMacPlatform } from "../lib/utils";
+import { chooseAudioDestination, readAudioChoice } from "./voiceConsent";
+
+/** The desktop app's bridge, or R3Code's, which runs the same helper. */
+export function appleSpeechBridge() {
+  return window.desktopBridge?.appleSpeech ?? r3?.appleSpeech;
+}
+
+/** The person's languages in order, for resolving the "auto" speech language. */
+export function preferredSystemLanguages(): readonly string[] {
+  // The packaged desktop app pins `navigator.language` to en-US; R3Code's WebKit does not.
+  return window.desktopBridge?.getPreferredSystemLanguages?.() ?? (r3 ? navigator.languages : []);
+}
 
 const emptyLocales: readonly string[] = [];
 let locales = emptyLocales;
@@ -29,12 +42,15 @@ export function resolveAppleSpeechLocale(
 }
 
 function probeLocales() {
-  if (!isMacHost() || locales.length > 0 || probe || !window.desktopBridge?.appleSpeech) return;
-  probe = window.desktopBridge.appleSpeech
+  const bridge = appleSpeechBridge();
+  if (!isMacHost() || locales.length > 0 || probe || !bridge) return;
+  probe = bridge
     .supportedLocales()
     .then((value) => {
       if (value.length === 0) return;
       locales = value;
+      // R3Code dictates on this Mac until the person picks something else or turns it off.
+      if (r3 && readAudioChoice() === null) chooseAudioDestination({ kind: "device" });
       window.removeEventListener("focus", probeLocales);
       listeners.forEach((notify) => notify());
     })
@@ -55,7 +71,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** Apple Speech runs only in the desktop app on macOS 26 or later. */
+/** Apple Speech runs only in the desktop app and R3Code, on macOS 26 or later. */
 export function useAppleSpeechLocales() {
   return useSyncExternalStore(subscribe, readAppleSpeechLocales, () => emptyLocales);
 }

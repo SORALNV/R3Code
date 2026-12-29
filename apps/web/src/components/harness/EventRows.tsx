@@ -47,7 +47,7 @@ export const Block = memo(function Block({
           <button
             type="button"
             className={cn(
-              "mx-px h-4 min-w-0 cursor-pointer self-center rounded-sm opacity-80 hover:opacity-100 focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+              "mx-[min(1px,10%)] h-4 min-w-0 cursor-pointer self-center rounded-sm opacity-80 hover:opacity-100 focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
               role === "USER"
                 ? "row-start-1"
                 : role === "ASSISTANT"

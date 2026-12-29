@@ -35,6 +35,9 @@ cp target/release/r3code "$app/Contents/MacOS/R3Code"
 cp "$sdk/libConnect.dylib" "$app/Contents/Frameworks/"
 cp -R "$sdk/Clerk_ClerkKit.bundle" "$resources/"
 cp icons/R3Code.icns "$resources/"
+# The same on-device dictation helper the official desktop app ships.
+node ../../desktop/scripts/build-apple-speech.mjs --arch arm64 \
+  --output "$resources/apple-speech/t3-apple-speech"
 cp ../../../LICENSE "$resources/LICENSE.txt"
 cp auth/.build/checkouts/clerk-ios/LICENSE "$resources/Clerk-LICENSE.txt"
 rsync -a --exclude='*.map' --exclude='.vite' --exclude='favicon*' --exclude='*icon*.png' --exclude='manifest.webmanifest' "$frontend/" "$web/"
@@ -49,17 +52,20 @@ add CFBundleDisplayName R3Code
 add CFBundleExecutable R3Code
 add CFBundlePackageType APPL
 add CFBundleIconFile R3Code.icns
-add CFBundleVersion 2
+add CFBundleVersion 14
 add CFBundleShortVersionString "$(plutil -extract version raw tauri.conf.json)"
 add LSMinimumSystemVersion "$MACOSX_DEPLOYMENT_TARGET"
 add NSHumanReadableCopyright "R3Code · Unofficial client based on T3 Code"
 add NSLocalNetworkUsageDescription "Connect to a remote T3 Code host you pair on your private network."
 add R3ClerkKey "$key"
 add R3Template "$template"
+add NSMicrophoneUsageDescription "R3Code uses the microphone for voice input."
+add NSSpeechRecognitionUsageDescription "R3Code turns your dictation into text on this Mac."
 plutil -insert NSAppTransportSecurity -dictionary "$plist"
 plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$plist"
 plutil -lint "$plist"
 codesign --force --sign - "$app/Contents/Frameworks/libConnect.dylib"
+codesign --force --sign - "$resources/apple-speech/t3-apple-speech"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$image/Applications"

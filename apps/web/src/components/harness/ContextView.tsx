@@ -1,0 +1,688 @@
+import { useGT } from "gt-react";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useState, type ReactNode } from "react";
+import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useContextData } from "./contextData";
+import { PARTS, type ContextCall, type ContextPoint } from "./contextModel";
+import { compact, DataTable, height, markAbove, Section, Tiles } from "./parts";
+import { HistoryButton } from "./TrajectoryView";
+import { missingValue } from "./trajectory";
+import { callSummary } from "./turnStats";
+import { COLUMN_GAP, columnSize, columnTrack, useZoom, ZoomBar, ZoomButtons } from "./zoom";
+
+const PART_COLOR = {
+  system: "bg-muted-foreground/75",
+  carry: "bg-cyan-600",
+  handoff: "bg-lime-600",
+  other: "bg-muted-foreground/45",
+  reasoning: "bg-chart-reasoning",
+  user: "bg-blue-500",
+  call: "bg-chart-call",
+  reply: "bg-chart-model",
+  result: "bg-chart-tool",
+};
+
+export function partColor(part: keyof typeof PART_COLOR, point?: ContextPoint) {
+  return part === "other" && point && (!point.known || point.pending)
+    ? "bg-chart-unknown dark:inset-ring dark:inset-ring-white/35"
+    : PART_COLOR[part];
+}
+
+export function usePartLabels() {
+  const gt = useGT();
+  return {
+    system: gt`System / Tools`,
+    carry: gt`Retained after compaction`,
+    handoff: gt`Handoff text`,
+    other: gt`Other overhead`,
+    reasoning: gt`Thinking`,
+    user: gt`Your messages`,
+    call: gt`Tool calls`,
+    reply: gt`Replies`,
+    result: gt`Tool results`,
+  };
+}
+
+const percent = (value: number, total: number | null) => {
+  if (!total) return missingValue;
+  const ratio = value / total;
+  // Never round a partial share up to 100%.
+  return (ratio * 100).toFixed(ratio < 0.1 || (ratio < 1 && ratio >= 0.995) ? 1 : 0) + "%";
+};
+
+type Segment = { name: string; value: number; color: string };
+
+function Legend({ segments, total }: { segments: readonly Segment[]; total: number | null }) {
+  return (
+    <dl className="flex flex-wrap gap-x-4 gap-y-1">
+      {segments.map(({ name, value, color }) => (
+        <div key={name} className="flex items-center gap-1.5">
+          <span aria-hidden className={cn("size-2 rounded-sm", color)} />
+          <dt className="text-muted-foreground">{name}</dt>
+          <dd>
+            {compact(Math.round(value))}{" "}
+            <span className="text-muted-foreground">{percent(value, total)}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+type Column = {
+  key: string;
+  /** Under the column. */
+  label: string;
+  total: number;
+  /** Bottom to top; null draws a black bar of unknown make-up. */
+  segments: readonly Segment[] | null;
+  marked: boolean;
+  description: string;
+  /** The figures shown above the chart while this column is pointed at. */
+  readout: ReactNode;
+};
+
+function Columns({
+  columns,
+  max,
+  limit,
+  contextLimit,
+  onOpen,
+}: {
+  columns: readonly Column[];
+  max: number;
+  limit?: { value: number; name: string } | undefined;
+  contextLimit?: { value: number; name: string } | undefined;
+  onOpen: (key: string) => void;
+}) {
+  const gt = useGT();
+  const [hovered, setHovered] = useState<string | null>(null);
+  const { view, track, zoomBy, showAll } = useZoom({
+    count: columns.length,
+    step: 6,
+    startAtEnd: true,
+  });
+  const shown = columns.find((column) => column.key === hovered) ?? columns.at(-1);
+  const labelEvery =
+    columns.length > 400 ? 100 : columns.length > 60 ? 20 : columns.length > 24 ? 5 : 1;
+  return (
+    <div className="space-y-2">
+      <div className="min-h-12 space-y-1">{shown?.readout}</div>
+      <div className="flex justify-end">
+        <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
+      </div>
+      <div className="flex gap-2">
+        <div className="relative h-48 w-14 shrink-0 text-right text-2xs text-muted-foreground">
+          <span className="absolute top-0 right-0">{compact(max)}</span>
+          <span className="absolute top-1/2 right-0 -translate-y-1/2">{compact(max / 2)}</span>
+          <span className="absolute right-0 bottom-0">0</span>
+        </div>
+        <div ref={view} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+          <div ref={track} className="relative flex" style={columnTrack(columns.length, 6)}>
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-48">
+              <div className="absolute inset-x-0 top-0 border-t border-border/60" />
+              <div className="absolute inset-x-0 top-1/2 border-t border-border/60" />
+              {limit && (
+                <div
+                  className="absolute inset-x-0 z-10 border-t border-dashed border-warning"
+                  style={{ bottom: height(limit.value, max).height }}
+                />
+              )}
+              {contextLimit && (
+                <div
+                  className="absolute inset-x-0 z-10 border-t border-dashed border-chart-model"
+                  style={{ bottom: height(contextLimit.value, max).height }}
+                />
+              )}
+            </div>
+            {columns.map((column, index) => (
+              <button
+                key={column.key}
+                type="button"
+                aria-label={column.description}
+                onPointerEnter={() => setHovered(column.key)}
+                onFocus={() => setHovered(column.key)}
+                onClick={() => onOpen(column.key)}
+                style={columnSize(6)}
+                className={cn(
+                  "@container flex flex-1 basis-0 flex-col hover:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+                  COLUMN_GAP,
+                  shown?.key === column.key && "bg-muted/60",
+                )}
+              >
+                <span className="relative flex h-48 flex-col justify-end border-b border-border">
+                  {column.segments ? (
+                    <span
+                      className="flex flex-col-reverse overflow-hidden rounded-t"
+                      style={height(column.total, max)}
+                    >
+                      {column.segments.map((segment) => (
+                        <span
+                          key={segment.name}
+                          className={segment.color}
+                          style={{ flexGrow: segment.value, flexBasis: 0 }}
+                        />
+                      ))}
+                    </span>
+                  ) : (
+                    <span
+                      className="rounded-t border border-b-0 border-muted-foreground/50 bg-chart-unknown"
+                      style={height(column.total, max)}
+                    />
+                  )}
+                  {column.marked && (
+                    <span
+                      className="absolute inset-x-px mb-0.5 h-1 rounded-full bg-chart-compaction"
+                      style={{ bottom: markAbove(column.total, max) }}
+                    />
+                  )}
+                </span>
+                <span className="relative h-4 text-2xs text-muted-foreground">
+                  {column.label && (
+                    <span
+                      className={cn(
+                        "absolute left-1/2 -translate-x-1/2",
+                        // Zoomed in far enough, every column has room for its number.
+                        index % labelEvery !== 0 && "hidden @min-[1.125rem]:inline",
+                      )}
+                    >
+                      {column.label}
+                    </span>
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {columns.some((column) => column.marked) && (
+        <p className="flex items-center gap-2 text-2xs text-muted-foreground">
+          <span aria-hidden className="h-1 w-3 rounded-full bg-chart-compaction" />
+          {gt`Context was compacted`}
+        </p>
+      )}
+      {limit && (
+        <p className="flex items-center gap-2 text-2xs text-muted-foreground">
+          <span aria-hidden className="w-3 border-t border-dashed border-warning" />
+          {limit.name} {compact(limit.value)}
+        </p>
+      )}
+      {contextLimit && (
+        <p className="flex items-center gap-2 text-2xs text-muted-foreground">
+          <span aria-hidden className="w-3 border-t border-dashed border-chart-model" />
+          {contextLimit.name} {compact(contextLimit.value)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Toggle({
+  options,
+  value,
+  onChange,
+}: {
+  options: ReadonlyArray<readonly [string, string]>;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex gap-1">
+      {options.map(([key, label]) => (
+        <Button
+          key={key}
+          size="compact"
+          variant={value === key ? "secondary" : "ghost-muted"}
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** Text the current context is mostly made of, by tool and by single call. */
+function ToolContext({
+  calls,
+  used,
+  openEvent,
+}: {
+  calls: readonly ContextCall[];
+  used: number;
+  openEvent: (itemId: string) => void;
+}) {
+  const gt = useGT();
+  const tools = new Map<string, { calls: number; input: number; result: number }>();
+  for (const { name, call, result } of calls) {
+    const tool = tools.get(name) ?? { calls: 0, input: 0, result: 0 };
+    tool.calls++;
+    tool.input += call;
+    tool.result += result;
+    tools.set(name, tool);
+  }
+  const ranked = [...tools].toSorted((a, b) => b[1].input + b[1].result - a[1].input - a[1].result);
+  const largest = calls.toSorted((a, b) => b.call + b.result - a.call - a.result).slice(0, 10);
+  if (!calls.length) return null;
+  return (
+    <>
+      <Section title={gt`Context used by each tool`}>
+        <DataTable
+          head={[gt`Tool`, gt`Calls`, gt`Input`, gt`Results`, gt`Share`]}
+          rows={ranked.map(([name, tool]) => ({
+            key: name,
+            cells: [
+              <span key="name" className="block max-w-64 truncate font-mono">
+                {name}
+              </span>,
+              tool.calls.toLocaleString(),
+              compact(tool.input),
+              compact(tool.result),
+              <span key="share" className="flex items-center justify-end gap-2">
+                <span aria-hidden className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className={cn("block h-full", PART_COLOR.result)}
+                    style={{
+                      width: Math.min(100, ((tool.input + tool.result) / used) * 100) + "%",
+                    }}
+                  />
+                </span>
+                <span className="w-9">{percent(tool.input + tool.result, used)}</span>
+              </span>,
+            ],
+          }))}
+        />
+      </Section>
+      <Section title={gt`Largest items in the context`}>
+        <ol>
+          {largest.map((call) => {
+            const summary = callSummary(call.item).slice(0, 300).replace(/\s+/g, " ").trim();
+            return (
+              <li key={call.itemId}>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        onClick={() => openEvent(call.itemId)}
+                        className="flex w-full items-center gap-2 border-b border-border/50 py-1 text-left hover:bg-muted"
+                      />
+                    }
+                  >
+                    <span className="w-8 shrink-0 text-muted-foreground">
+                      {call.turn === null ? "" : "#" + call.turn}
+                    </span>
+                    <span className="max-w-32 shrink-0 truncate font-mono">{call.name}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                      {summary}
+                    </span>
+                    <span className="shrink-0">{compact(call.call + call.result)} tok</span>
+                  </TooltipTrigger>
+                  <TooltipPopup>
+                    <div className="max-w-96 font-mono break-words">{summary || call.name}</div>
+                  </TooltipPopup>
+                </Tooltip>
+              </li>
+            );
+          })}
+        </ol>
+      </Section>
+    </>
+  );
+}
+
+export function ContextView({
+  thread,
+  context,
+  bottom,
+  openEvent,
+}: {
+  thread: ScopedThreadRef;
+  context: ContextWindowSnapshot | null;
+  bottom: number;
+  openEvent: (itemId: string) => void;
+}) {
+  const gt = useGT();
+  const labels = usePartLabels();
+  const [mode, setMode] = useState("parts");
+  const [table, setTable] = useState(false);
+  const data = useContextData(thread);
+  const { points } = data;
+  const latest = points.findLast((point) => point.kind === "turn");
+  const used = latest?.used ?? context?.usedTokens ?? null;
+  const max = latest?.max ?? context?.maxTokens ?? null;
+  const threshold = latest?.threshold ?? context?.autoCompactThreshold ?? null;
+
+  const unknownLabel = (point: ContextPoint) => {
+    const count = point.missingDetails;
+    if (!point.known && count) return gt`Unknown · missing history + ${count} incomplete items`;
+    if (!point.known) return gt`Unknown · missing history`;
+    if (count) return gt`Unknown · incomplete items: ${count}`;
+    return labels.other;
+  };
+  const partSegments = (point: ContextPoint) =>
+    point.parts &&
+    PARTS.map((part) => ({
+      name: part === "other" ? unknownLabel(point) : labels[part],
+      value: point.parts![part],
+      color: partColor(part, point),
+    }));
+  const cacheSegments = ({ usage }: ContextPoint) => {
+    if (usage?.inputTokens === undefined) return null;
+    if (usage.cachedInputTokens === undefined) return null;
+    const cached = Math.min(usage.cachedInputTokens, usage.inputTokens);
+    return [
+      { name: gt`Read from cache`, value: cached, color: "bg-chart-cache" },
+      { name: gt`New input`, value: usage.inputTokens - cached, color: "bg-blue-500" },
+      { name: gt`Output`, value: usage.outputTokens ?? 0, color: "bg-chart-model" },
+    ];
+  };
+  const name = (point: ContextPoint) =>
+    point.kind === "compaction"
+      ? point.turn === null
+        ? gt`Before compaction`
+        : gt`Before compaction, turn ${point.turn}`
+      : point.turn === null
+        ? gt`Turn`
+        : gt`Turn ${point.turn}`;
+  // Growth since the point before, in the same harness thread.
+  const previous = new Map<string, number>();
+  const last = new Map<string, number>();
+  for (const point of points) {
+    const before = last.get(point.thread);
+    if (before !== undefined) previous.set(point.key, before);
+    last.set(point.thread, point.kind === "compaction" ? (point.after ?? 0) : point.used);
+  }
+  const delta = (point: ContextPoint) => {
+    const before = previous.get(point.key);
+    if (before === undefined || !before) return "";
+    const change = point.used - before;
+    return (change < 0 ? "−" : "+") + compact(Math.abs(change));
+  };
+  const growth = points.flatMap((point) => {
+    const before = previous.get(point.key);
+    return point.kind === "turn" && before && point.used > before ? [point.used - before] : [];
+  });
+  const compactions = data.rows.filter(
+    ({ item }) => item.type === "compaction" && item.status === "completed",
+  ).length;
+  const partial = data.history.hasMoreHistory || !!data.history.gaps?.length;
+
+  const contextColumns = points.map((point): Column => {
+    const segments = mode === "parts" ? partSegments(point) : cacheSegments(point);
+    return {
+      key: point.key,
+      label: point.kind === "turn" && point.turn !== null ? String(point.turn) : "",
+      total: point.used,
+      segments,
+      marked: point.compacted,
+      description: name(point) + " · " + compact(point.used) + " tok",
+      readout: (
+        <>
+          <p>
+            {name(point)} · {compact(point.used)}
+            {point.max ? " / " + compact(point.max) : ""} tok
+            {delta(point) && " · " + delta(point)}
+            {point.after !== null && " → " + compact(point.after)}
+          </p>
+          {segments ? (
+            <Legend
+              segments={segments.filter((segment) => segment.value >= 1)}
+              total={point.used}
+            />
+          ) : (
+            <p className="text-muted-foreground">
+              {point.pending
+                ? data.failed
+                  ? gt`Detail unavailable`
+                  : gt`Reading tool output…`
+                : gt`Load more history to see what fills it.`}
+            </p>
+          )}
+        </>
+      ),
+    };
+  });
+  const maxUsed = Math.max(1, ...points.map((point) => point.used));
+  const currentLimit = max;
+  // Far above the bars, the limit would only flatten them.
+  const showLimit = threshold !== null && threshold <= maxUsed * 1.5;
+  const columnMax = Math.max(maxUsed, currentLimit ?? 0, showLimit ? threshold : 0);
+
+  const turnInputs = points.flatMap((point) => {
+    const usage = point.turnUsage;
+    if (usage?.inputTokens === undefined) return [];
+    const cached = usage.cachedInputTokens ?? 0;
+    const written = usage.cacheCreationTokens ?? 0;
+    return [
+      {
+        point,
+        total: usage.inputTokens,
+        hit: usage.cachedInputTokens === undefined ? null : percent(cached, usage.inputTokens),
+        segments: [
+          { name: gt`Read from cache`, value: cached, color: "bg-chart-cache" },
+          { name: gt`Written to cache`, value: written, color: "bg-chart-tool" },
+          {
+            name: gt`Uncached input`,
+            value: Math.max(0, usage.inputTokens - cached - written),
+            color: "bg-blue-500",
+          },
+        ],
+      },
+    ];
+  });
+  const open = (key: string) => {
+    const point = points.find((value) => value.key === key);
+    if (point?.itemId) openEvent(point.itemId);
+  };
+  const latestSegments = latest && partSegments(latest);
+  const hit =
+    latest?.usage?.inputTokens && latest.usage.cachedInputTokens !== undefined
+      ? percent(latest.usage.cachedInputTokens, latest.usage.inputTokens)
+      : missingValue;
+  return (
+    <section
+      aria-label={gt`Context`}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-background text-xs text-foreground tabular-nums scrollbar-gutter-both"
+      style={{ marginBottom: bottom }}
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-4">
+        {(data.windowed || data.failed || data.total > data.loaded) && (
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            {data.loaded < data.requested ? (
+              <p>{gt`Reading tool output… ${data.loaded} of ${data.requested}`}</p>
+            ) : data.loadingNodes ? (
+              <p>{gt`Loading the whole thread…`}</p>
+            ) : data.windowed || data.failed || data.total > data.requested ? (
+              <p>{gt`Partial estimates. Unknown includes missing history or item details. System / Tools is estimated from complete turns of the same provider thread.`}</p>
+            ) : null}
+            {data.total > data.requested && (
+              <Button size="compact" variant="outline" onClick={data.loadMore}>
+                {gt`Read more tool output`}
+              </Button>
+            )}
+          </div>
+        )}
+        <Section
+          title={gt`Current context`}
+          action={data.windowed && <HistoryButton thread={thread} anchors={data.index.deferred} />}
+        >
+          <p className="flex flex-wrap items-baseline gap-2">
+            <span className="text-2xl font-semibold proportional-nums">
+              {used === null ? missingValue : compact(used)}
+            </span>
+            <span className="text-muted-foreground">
+              / {max === null ? missingValue : compact(max)} tok
+            </span>
+            {used !== null && max !== null && <span>{percent(used, max)}</span>}
+          </p>
+          <ZoomBar className="bg-muted">
+            {latestSegments?.map((segment) => (
+              <span
+                key={segment.name}
+                className={segment.color}
+                style={{ width: (segment.value / (max ?? used ?? 1)) * 100 + "%" }}
+              />
+            ))}
+          </ZoomBar>
+          {latestSegments ? (
+            <Legend
+              segments={latestSegments.filter((segment) => segment.value >= 1)}
+              total={used}
+            />
+          ) : (
+            <p className="text-muted-foreground">
+              {!latest
+                ? gt`This harness has not reported a finished turn's context yet.`
+                : latest.pending
+                  ? data.failed
+                    ? gt`Detail unavailable`
+                    : gt`Reading tool output…`
+                  : gt`Load more history to see what fills it.`}
+            </p>
+          )}
+          {latest?.parts?.carry ? (
+            <p className="text-2xs text-muted-foreground">
+              {latest.afterSize === null
+                ? gt`Retained context is estimated from the compaction summary.`
+                : gt`Retained context uses the size after compaction, less any estimated System / Tools. It may include earlier messages.`}
+            </p>
+          ) : null}
+          {latest?.trimmed && (
+            <p className="text-2xs text-muted-foreground">
+              {gt`The text adds up to more than the harness reports, so it is scaled down. Old tool results were probably dropped.`}
+            </p>
+          )}
+        </Section>
+        <Tiles
+          tiles={[
+            [
+              threshold !== null ? gt`Until auto-compact` : gt`Free`,
+              used === null || (threshold ?? max) === null
+                ? missingValue
+                : compact(Math.max(0, (threshold ?? max)! - used)),
+            ],
+            [gt`Compactions`, compactions + (partial ? "+" : "")],
+            [gt`Cache hit`, hit],
+            [
+              gt`Growth per turn`,
+              growth.length
+                ? "+" + compact(Math.round(growth.reduce((a, b) => a + b, 0) / growth.length))
+                : missingValue,
+            ],
+          ]}
+        />
+        {points.length > 0 && (
+          <Section
+            title={gt`Context over time`}
+            action={
+              <div className="flex gap-2">
+                {!table && (
+                  <Toggle
+                    value={mode}
+                    onChange={setMode}
+                    options={[
+                      ["parts", gt`Make-up`],
+                      ["cache", gt`Cache`],
+                    ]}
+                  />
+                )}
+                <Button
+                  size="compact"
+                  variant="ghost-muted"
+                  aria-pressed={table}
+                  onClick={() => setTable(!table)}
+                >
+                  {table ? gt`Show chart` : gt`Show table`}
+                </Button>
+              </div>
+            }
+          >
+            {table ? (
+              <div className="max-h-96 overflow-y-auto">
+                <DataTable
+                  head={[
+                    gt`Turn`,
+                    gt`Context`,
+                    gt`Change`,
+                    ...PARTS.map((part) => (part === "other" ? gt`Other / Unknown` : labels[part])),
+                    gt`Read from cache`,
+                  ]}
+                  rows={points.map((point) => ({
+                    key: point.key,
+                    cells: [
+                      <button
+                        key="turn"
+                        type="button"
+                        className="underline-offset-2 hover:underline"
+                        onClick={() => open(point.key)}
+                      >
+                        {name(point)}
+                      </button>,
+                      compact(point.used),
+                      delta(point) || missingValue,
+                      ...PARTS.map((part) =>
+                        point.parts ? compact(Math.round(point.parts[part])) : missingValue,
+                      ),
+                      point.usage?.cachedInputTokens === undefined
+                        ? missingValue
+                        : compact(point.usage.cachedInputTokens),
+                    ],
+                  }))}
+                />
+              </div>
+            ) : (
+              <Columns
+                columns={contextColumns}
+                max={columnMax}
+                limit={showLimit ? { value: threshold, name: gt`Auto-compact at` } : undefined}
+                contextLimit={
+                  currentLimit === null
+                    ? undefined
+                    : { value: currentLimit, name: gt`Current context limit` }
+                }
+                onOpen={open}
+              />
+            )}
+          </Section>
+        )}
+        {turnInputs.length > 0 && (
+          <Section title={gt`Input sent and cache, by turn`}>
+            <Columns
+              columns={turnInputs.map(({ point, total, segments, hit }) => ({
+                key: point.key,
+                label: point.turn === null ? "" : String(point.turn),
+                total,
+                segments,
+                marked: false,
+                description: name(point) + " · " + compact(total) + " tok",
+                readout: (
+                  <>
+                    <p>
+                      {name(point)} · {compact(total)} tok
+                      {hit && " · " + gt`Cache hit` + " " + hit}
+                    </p>
+                    <Legend
+                      segments={segments.filter((segment) => segment.value >= 1)}
+                      total={total}
+                    />
+                  </>
+                ),
+              }))}
+              max={Math.max(1, ...turnInputs.map((turn) => turn.total))}
+              onOpen={open}
+            />
+          </Section>
+        )}
+        {latest && <ToolContext calls={data.calls} used={latest.used} openEvent={openEvent} />}
+        <p className="text-2xs text-muted-foreground">
+          {gt`Totals are what the harness reports. The make-up is estimated from the text since the last compaction and from reported thinking tokens. System and tool definitions are the smallest rest seen in the thread; whatever else is not in the text counts as other. Subagents are not included.`}
+        </p>
+      </div>
+    </section>
+  );
+}

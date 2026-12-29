@@ -2,12 +2,15 @@ import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   ActivityIcon,
+  ChartColumnIcon,
   Clock3Icon,
   DownloadIcon,
+  LayersIcon,
   MessagesSquareIcon,
   WrenchIcon,
 } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadVisibleTurnItems, useThreadHistory } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -15,14 +18,17 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Block, EventRow } from "./EventRows";
+import { useZoom, ZoomButtons } from "./zoom";
 import { indexTrajectory, describeItem, matches, type Entry, type EventData } from "./trajectory";
 
+export type HarnessView = "chat" | "trajectory" | "context" | "stats";
+
 export function HarnessTabs({
-  active,
+  view,
   onChange,
 }: {
-  active: boolean;
-  onChange: (value: boolean) => void;
+  view: HarnessView;
+  onChange: (value: HarnessView) => void;
 }) {
   const gt = useGT();
   return (
@@ -33,17 +39,19 @@ export function HarnessTabs({
     >
       {(
         [
-          [gt`Chat`, MessagesSquareIcon, false],
-          [gt`Trajectory`, ActivityIcon, true],
+          [gt`Chat`, MessagesSquareIcon, "chat"],
+          [gt`Trajectory`, ActivityIcon, "trajectory"],
+          [gt`Context`, LayersIcon, "context"],
+          [gt`Stats`, ChartColumnIcon, "stats"],
         ] as const
-      ).map(([label, Icon, isTrajectory]) => {
-        const selected = active === isTrajectory;
+      ).map(([label, Icon, value]) => {
+        const selected = view === value;
         return (
           <button
             type="button"
-            key={label}
+            key={value}
             aria-pressed={selected}
-            onClick={() => onChange(isTrajectory)}
+            onClick={() => onChange(value)}
             className={cn(
               "flex items-center gap-1.5 border-b-2 px-1 font-medium",
               selected
@@ -74,6 +82,8 @@ function download(steps: readonly Step[]) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const STEP_WIDTH = 14;
+
 const Swimlanes = memo(function Swimlanes({
   steps,
   duration,
@@ -84,6 +94,11 @@ const Swimlanes = memo(function Swimlanes({
   jump: (id: string) => void;
 }) {
   const gt = useGT();
+  const { view, track, zoomBy, showAll } = useZoom({
+    count: steps.length,
+    step: STEP_WIDTH,
+    inset: 16,
+  });
   return (
     <div className="flex shrink-0 items-start border-y border-border bg-muted/20 py-2">
       <div className="grid w-16 shrink-0 grid-rows-3 border-r border-border pl-3 font-mono text-2xs leading-6 text-muted-foreground">
@@ -91,8 +106,15 @@ const Swimlanes = memo(function Swimlanes({
         <span>{gt`Model`}</span>
         <span>{gt`Tools`}</span>
       </div>
-      <div className="min-w-0 flex-1 overflow-x-auto px-2 [scrollbar-width:thin]">
-        <div className="flex h-18 relative" style={{ minWidth: steps.length * 14 }}>
+      <div ref={view} className="min-w-0 flex-1 overflow-x-auto px-2 [scrollbar-width:thin]">
+        <div
+          ref={track}
+          className="flex h-18 relative"
+          // --zoom is set on the node itself, so zooming never re-renders thousands of blocks.
+          style={{
+            width: `max(100%, calc(max(100%, ${steps.length * STEP_WIDTH}px) * var(--zoom, 1)))`,
+          }}
+        >
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 top-6 h-6 border-y border-border/60"
@@ -100,19 +122,25 @@ const Swimlanes = memo(function Swimlanes({
           {steps.map(({ data, role }) => (
             <div
               key={data.id}
-              className="grid min-w-2.5 basis-0 grid-rows-3"
-              style={{ flexGrow: duration ? Math.max(1, data.durationMs ?? 1) : 1 }}
+              className="grid basis-0 grid-rows-3"
+              style={{
+                minWidth: "min(10px, calc(10px * var(--zoom, 1)))",
+                flexGrow: duration ? Math.max(1, data.durationMs ?? 1) : 1,
+              }}
             >
               <Block role={role} data={data} jump={jump} />
             </div>
           ))}
         </div>
       </div>
+      <div className="flex h-18 shrink-0 flex-col justify-center border-l border-border px-1">
+        <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
+      </div>
     </div>
   );
 });
 
-function HistoryButton({ thread, anchors }: { thread: ScopedThreadRef; anchors: string[] }) {
+export function HistoryButton({ thread, anchors }: { thread: ScopedThreadRef; anchors: string[] }) {
   const gt = useGT();
   const history = useThreadHistory(thread);
   const load = useAtomCommand(threadEnvironment.loadEarlierHistory, { reportFailure: false });
@@ -158,7 +186,16 @@ function HistoryButton({ thread, anchors }: { thread: ScopedThreadRef; anchors: 
   );
 }
 
-export function Trajectory({ thread, bottom }: { thread: ScopedThreadRef; bottom: number }) {
+export function Trajectory({
+  thread,
+  bottom,
+  focus,
+}: {
+  thread: ScopedThreadRef;
+  bottom: number;
+  /** An event to bring into view on opening. */
+  focus?: string | undefined;
+}) {
   const gt = useGT();
   const [duration, setDuration] = useState(false);
   const [callsOnly, setCallsOnly] = useState(false);
@@ -168,6 +205,7 @@ export function Trajectory({ thread, bottom }: { thread: ScopedThreadRef; bottom
     setDetails((previous) => new Map(previous).set(row.item, { ...data, id: row.item.id }));
   };
   const list = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const jump = (id: string) => {
     const target = list.current?.querySelector<HTMLElement>(
       '[data-event="' + CSS.escape(id) + '"]',
@@ -181,6 +219,11 @@ export function Trajectory({ thread, bottom }: { thread: ScopedThreadRef; bottom
       duration: 1600,
     });
   };
+  const showFocus = useStableCallback(() => {
+    if (focus) jump(focus);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scrolls the mounted list to the event opened from Stats.
+  useEffect(() => showFocus(), [showFocus]);
   const rows = useThreadVisibleTurnItems(thread);
   const index = indexTrajectory(rows);
   const query = search.trim().toLowerCase();
@@ -189,6 +232,19 @@ export function Trajectory({ thread, bottom }: { thread: ScopedThreadRef; bottom
     const data = details.get(entry.row.item) ?? describeItem(entry.row.item);
     return matches(entry.role, data, query) ? [{ ...entry, data }] : [];
   });
+  // Keep the live trajectory viewport aligned with rendered events. Scrolling up
+  // pauses following so history can be inspected.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronizes the trajectory viewport with its rendered rows after each update.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element && followLatest.current) element.scrollTop = element.scrollHeight;
+  });
+
+  const updateFollowLatest = () => {
+    const element = list.current;
+    if (!element) return;
+    followLatest.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 24;
+  };
   return (
     <section
       aria-label={gt`Trajectory`}
@@ -239,7 +295,11 @@ export function Trajectory({ thread, bottom }: { thread: ScopedThreadRef; bottom
         </div>
       </div>
       <Swimlanes steps={steps} duration={duration} jump={jump} />
-      <div className="min-h-0 flex-1 overflow-auto overscroll-contain" ref={list}>
+      <div
+        className="min-h-0 flex-1 overflow-auto overscroll-contain"
+        ref={list}
+        onScroll={updateFollowLatest}
+      >
         {!steps.length && (
           <p className="py-8 text-center text-muted-foreground">
             {query || callsOnly ? gt`No matching events` : gt`No events yet`}

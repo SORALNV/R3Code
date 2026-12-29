@@ -1,0 +1,268 @@
+import type {
+  OrchestrationV2ExecutionNode as Node,
+  OrchestrationV2ProjectedTurnItem as Row,
+  OrchestrationV2ProviderTurn as ProviderTurn,
+  OrchestrationV2TurnItem as Item,
+} from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+import { estimateTokens } from "./metrics";
+import { stringify, type Entry } from "./trajectory";
+
+// Time a turn spends in these is waiting, not generating.
+const WAITING_ITEMS = new Set<Item["type"]>([
+  "command_execution",
+  "file_change",
+  "file_search",
+  "web_search",
+  "dynamic_tool",
+  "subagent",
+  "approval_request",
+  "user_input_request",
+  "compaction",
+]);
+const WAITING_NODES = new Set<Node["kind"]>([
+  "tool_call",
+  "subagent",
+  "approval_request",
+  "user_input_request",
+]);
+
+type Span = readonly [number, number];
+type Timed = { startedAt: DateTime.Utc | null; completedAt: DateTime.Utc | null };
+
+function span({ startedAt, completedAt }: Timed): Span | null {
+  return startedAt && completedAt
+    ? [DateTime.toEpochMillis(startedAt), DateTime.toEpochMillis(completedAt)]
+    : null;
+}
+
+/** Milliseconds of [start, end] covered by any of the spans, so parallel tools count once. */
+function covered([start, end]: Span, spans: Span[]) {
+  let reached = start;
+  let total = 0;
+  for (const [from, to] of spans.toSorted((a, b) => a[0] - b[0])) {
+    const until = Math.min(to, end);
+    if (until <= reached) continue;
+    total += until - Math.max(from, reached);
+    reached = until;
+  }
+  return total;
+}
+
+/** A turn's waits by cause. Overlaps go to the person first, then compaction, then tools. */
+type Waits = { user: Span[]; compaction: Span[]; tools: Span[] };
+
+function split(whole: Span, { user, compaction, tools }: Waits) {
+  const asked = covered(whole, user);
+  const held = covered(whole, [...user, ...compaction]);
+  const waited = covered(whole, [...user, ...compaction, ...tools]);
+  return {
+    generating: whole[1] - whole[0] - waited,
+    tools: waited - held,
+    user: asked,
+    compaction: held - asked,
+  };
+}
+
+const estimates = new WeakMap<Item, number>();
+
+function generatedText(item: Item) {
+  switch (item.type) {
+    case "assistant_message":
+    case "reasoning":
+      return item.text;
+    case "command_execution":
+      return stringify(item.input);
+    case "dynamic_tool":
+      return stringify(item.input);
+    case "file_change":
+      return item.diffStr ?? item.newStr ?? stringify(item.changes);
+    case "file_search":
+      return item.pattern ?? "";
+    case "subagent":
+      return item.prompt;
+    default:
+      return "";
+  }
+}
+
+function estimatedOutput(items: readonly Item[]) {
+  let total = 0;
+  for (const item of items) {
+    let tokens = estimates.get(item);
+    if (tokens === undefined) {
+      tokens = estimateTokens(generatedText(item));
+      estimates.set(item, tokens);
+    }
+    total += tokens;
+  }
+  return total;
+}
+
+function reportedUsage(turn: ProviderTurn) {
+  const usage = turn.turnTokenUsage;
+  return usage && !usage.localCommand && usage.usageStatus !== "unavailable" ? usage : null;
+}
+
+function waitKind(type: Item["type"] | Node["kind"]) {
+  if (type === "approval_request" || type === "user_input_request") return "user";
+  return type === "compaction" ? "compaction" : "tools";
+}
+
+/**
+ * Time and output of each provider turn. A finished turn without reported usage (some harnesses
+ * never report it) adds an output estimate from its loaded text.
+ */
+export function measureTurns(
+  turns: readonly ProviderTurn[],
+  rows: readonly Row[],
+  nodes: readonly Node[] | null,
+  truncated = false,
+) {
+  const items = new Map<string, Item[]>();
+  const waits = new Map<string, Waits>();
+  const wait = (turnId: string, type: Item["type"] | Node["kind"], timed: Timed) => {
+    const value = span(timed);
+    if (!value) return;
+    let turn = waits.get(turnId);
+    if (!turn) waits.set(turnId, (turn = { user: [], compaction: [], tools: [] }));
+    turn[waitKind(type)].push(value);
+  };
+  for (const { item } of rows) {
+    if (!item.providerTurnId) continue;
+    const list = items.get(item.providerTurnId);
+    if (list) list.push(item);
+    else items.set(item.providerTurnId, [item]);
+    if (WAITING_ITEMS.has(item.type)) wait(item.providerTurnId, item.type, item);
+  }
+  for (const node of nodes ?? []) {
+    if (node.providerTurnId && WAITING_NODES.has(node.kind)) {
+      wait(node.providerTurnId, node.kind, node);
+    }
+  }
+
+  // Older history cut off mid-turn leaves the first loaded turn missing tool timings.
+  const cutTurn = truncated ? rows[0]?.item.providerTurnId : undefined;
+  return turns.map((turn) => {
+    const usage = reportedUsage(turn);
+    const loaded = items.get(turn.id) ?? [];
+    // Loaded rows hold all of a turn's work unless history cuts into it or folds it away.
+    const complete =
+      loaded.length > 0 && turn.id !== cutTurn && !loaded.some((item) => item.deferredWork);
+    const estimate =
+      usage?.outputTokens === undefined &&
+      turn.completedAt !== null &&
+      !turn.turnTokenUsage?.localCommand;
+    const output = estimate ? estimatedOutput(loaded) : (usage?.outputTokens ?? 0);
+    const whole = span(turn);
+    const time =
+      whole && (complete || nodes !== null)
+        ? split(whole, waits.get(turn.id) ?? { user: [], compaction: [], tools: [] })
+        : null;
+    // Missing tool timings or missing text would both give a wrong speed.
+    const timed =
+      output && time && (!estimate || complete) && time.generating >= 1000
+        ? time.generating / 1000
+        : null;
+    return {
+      turn,
+      usage,
+      output,
+      estimated: estimate && output > 0,
+      /** An estimate from partly loaded text, so `output` is a lower bound. */
+      incomplete: estimate && !complete,
+      durationMs: whole ? whole[1] - whole[0] : null,
+      /** Null while the turn's tool timings are not all known. */
+      time,
+      /** Seconds behind `output`, or null when a speed would be wrong. */
+      seconds: timed,
+    };
+  });
+}
+
+export type MeasuredTurn = ReturnType<typeof measureTurns>[number];
+
+/** Sums measured turns; the same figures describe a thread, a model or one turn. */
+export function sumUsage(turns: readonly MeasuredTurn[]) {
+  let estimated = false;
+  let incomplete = false;
+  let input: number | null = null;
+  let cached: number | null = null;
+  let output = 0;
+  let subagents = false;
+  let rateTokens = 0;
+  let rateSeconds = 0;
+  let latest: number | null = null;
+  let latestStart = -Infinity;
+  for (const measured of turns) {
+    const { turn, usage, seconds } = measured;
+    if (usage?.inputTokens !== undefined) input = (input ?? 0) + usage.inputTokens;
+    if (usage?.cachedInputTokens !== undefined) cached = (cached ?? 0) + usage.cachedInputTokens;
+    if (turn.turnTokenUsage?.hasSubagents) subagents = true;
+    if (measured.estimated) estimated = true;
+    if (measured.incomplete) incomplete = true;
+    output += measured.output;
+    if (seconds === null) continue;
+    rateTokens += measured.output;
+    rateSeconds += seconds;
+    const start = span(turn)![0];
+    if (start >= latestStart) {
+      latestStart = start;
+      latest = measured.output / seconds;
+    }
+  }
+  return {
+    estimated,
+    /** Some estimated turn's text is not all loaded, so `output` is a lower bound. */
+    incomplete,
+    input,
+    cached,
+    uncached: input !== null && cached !== null ? Math.max(0, input - cached) : null,
+    hitRate: input && cached !== null ? Math.min(100, (cached / input) * 100) : null,
+    output,
+    total: input === null ? null : input + output,
+    subagents,
+    latestSpeed: latest,
+    averageSpeed: rateSeconds ? rateTokens / rateSeconds : null,
+  };
+}
+
+/** Totals and output speed over a thread's provider turns. */
+export function usageStats(
+  turns: readonly ProviderTurn[],
+  rows: readonly Row[],
+  nodes: readonly Node[] | null,
+  truncated = false,
+) {
+  return sumUsage(measureTurns(turns, rows, nodes, truncated));
+}
+
+/**
+ * A step is one assistant message or one tool call. `nodes` covers the whole thread as of when
+ * it was fetched; loaded rows it does not know about are newer.
+ */
+export function stepCounts(
+  entries: readonly Entry[],
+  nodes: readonly Node[] | null,
+  threadId: string,
+  rolledBackRuns: ReadonlySet<string>,
+) {
+  let steps = 0;
+  let tools = 0;
+  const known = new Set<string>();
+  for (const node of nodes ?? []) {
+    known.add(node.id);
+    if (node.runId && rolledBackRuns.has(node.runId)) continue;
+    const tool = node.kind === "tool_call" || node.kind === "subagent";
+    if (tool) tools++;
+    if (tool || node.kind === "assistant_message") steps++;
+  }
+  for (const { row, role } of entries) {
+    if (role === "USER") continue;
+    // Inherited rows belong to the source thread's usage, not to this one's records.
+    if (nodes && (row.sourceThreadId !== threadId || known.has(row.item.nodeId ?? ""))) continue;
+    steps++;
+    if (role === "TOOL") tools++;
+  }
+  return { steps, tools };
+}

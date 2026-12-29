@@ -25,7 +25,12 @@ import type {
 } from "@t3tools/contracts/speech";
 import * as Schema from "effect/Schema";
 
-import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";
+import {
+  appleSpeechBridge,
+  preferredSystemLanguages,
+  readAppleSpeechLocales,
+  resolveAppleSpeechLocale,
+} from "./appleSpeech";
 import { createBrowserPcmCapture } from "./browserPcmCapture";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { msg } from "gt-react";
@@ -186,10 +191,9 @@ export function createAppleSpeechVoiceInputPlatform(input: {
   readonly onError: (failure: VoiceInputFailure) => void;
 }) {
   return createBrowserPcmCapture(input, async ({ signal }) => {
-    const appleSpeech = window.desktopBridge?.appleSpeech;
+    const appleSpeech = appleSpeechBridge();
     const { speechLanguage } = input.getTranscriptionOptions();
-    // The packaged app pins `navigator.language` to en-US, so "auto" asks the OS.
-    const system = window.desktopBridge?.getPreferredSystemLanguages?.() ?? [];
+    const system = preferredSystemLanguages();
     if (!appleSpeech) throw new Error("Apple Speech is not available.");
     signal.throwIfAborted();
     const prepared = await waitForAppleSpeech(

@@ -1,0 +1,375 @@
+import { turnItemNeedsDetailFetch } from "@t3tools/client-runtime/work-log/item-detail";
+import type {
+  OrchestrationV2ExecutionNode as Node,
+  OrchestrationV2ProjectedTurnItem as Row,
+  OrchestrationV2ProviderTurn as ProviderTurn,
+  OrchestrationV2TurnItem as Item,
+} from "@t3tools/contracts/orchestrationV2";
+import { estimateTokens } from "./metrics";
+import { describeItem } from "./trajectory";
+
+/** Bottom-to-top order of a context bar. */
+export const PARTS = [
+  "system",
+  "carry",
+  "handoff",
+  "other",
+  "reasoning",
+  "user",
+  "call",
+  "reply",
+  "result",
+] as const;
+export type Parts = Record<(typeof PARTS)[number], number>;
+
+const IMAGE_TOKENS = 1600;
+const MIN_SYSTEM = 2000;
+
+/** Tokens of any tool value; images cost a flat amount rather than their base64 length. */
+function valueTokens(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === "string") {
+    return value.length > 2000 && /^[A-Za-z0-9+/=]+$/.test(value.slice(0, 2000))
+      ? IMAGE_TOKENS
+      : estimateTokens(value);
+  }
+  if (typeof value !== "object") return 1;
+  if (Array.isArray(value)) return value.reduce<number>((sum, part) => sum + valueTokens(part), 0);
+  const record = value as Record<string, unknown>;
+  if (record.type === "image" || record.type === "input_image") return IMAGE_TOKENS;
+  return Object.entries(record).reduce(
+    (sum, [key, part]) => sum + estimateTokens(key) + valueTokens(part),
+    0,
+  );
+}
+
+type Content = { handoff: number; user: number; reply: number; call: number; result: number };
+const contents = new WeakMap<Item, Content>();
+
+/** What an item adds to the context. Reasoning is not here: most harnesses hide its size. */
+function content(item: Item): Content {
+  let value = contents.get(item);
+  if (value) return value;
+  value = { handoff: 0, user: 0, reply: 0, call: 0, result: 0 };
+  switch (item.type) {
+    case "user_message":
+      value.user = estimateTokens(item.text) + (item.attachments?.length ?? 0) * IMAGE_TOKENS;
+      break;
+    case "assistant_message":
+      value.reply = estimateTokens(item.text);
+      break;
+    case "command_execution":
+      value.call = valueTokens(item.input);
+      value.result = valueTokens(item.output);
+      break;
+    case "dynamic_tool":
+      value.call = valueTokens(item.input);
+      value.result = valueTokens(item.output);
+      break;
+    case "file_change":
+      value.call =
+        valueTokens(item.oldStr) + valueTokens(item.newStr) || valueTokens(item.diffStr ?? null);
+      break;
+    case "handoff":
+      value.handoff = valueTokens(item.summary);
+      break;
+    case "file_search":
+      value.call = valueTokens(item.pattern);
+      value.result = valueTokens(item.results);
+      break;
+    case "web_search":
+      value.call = valueTokens(item.patterns);
+      value.result = valueTokens(item.results);
+      break;
+    case "subagent":
+      value.call = valueTokens(item.prompt);
+      value.result = valueTokens(item.result);
+      break;
+  }
+  contents.set(item, value);
+  return value;
+}
+
+/** Whether the synced item left out text that is part of the context. */
+export function needsDetail(item: Item) {
+  if (item.status === "running" || item.status === "pending") return false;
+  switch (item.type) {
+    case "command_execution":
+    case "dynamic_tool":
+    case "subagent":
+      return turnItemNeedsDetailFetch(item);
+    case "file_change":
+      return true;
+    case "assistant_message":
+    case "user_message":
+      return item.textOmitted === true;
+    default:
+      return false;
+  }
+}
+
+type Source = Pick<Row, "item" | "sourceThreadId" | "sourceItemId">;
+
+type Call = {
+  itemId: string;
+  name: string;
+  item: Item;
+  turn: number | null;
+  call: number;
+  result: number;
+};
+
+type Window = {
+  /** False once some of its items are not loaded. */
+  known: boolean;
+  missingDetails: number;
+  afterSize: number | null;
+  summary: number;
+  sums: Content;
+  /** Reasoning the harness reported for the turns in the window. */
+  reasoning: number;
+  calls: Call[];
+};
+
+const emptyWindow = (known: boolean): Window => ({
+  known,
+  missingDetails: 0,
+  afterSize: null,
+  summary: 0,
+  sums: { handoff: 0, user: 0, reply: 0, call: 0, result: 0 },
+  reasoning: 0,
+  calls: [],
+});
+
+/**
+ * The context after each provider turn and before each compaction. Sizes are measured by the
+ * harness; what fills them is estimated from the text of every item since the last compaction.
+ */
+export function contextTimeline({
+  turns,
+  turnNumbers,
+  rows,
+  nodes,
+  windowed,
+  resolve,
+}: {
+  turns: readonly ProviderTurn[];
+  /** User turn number by provider turn id. */
+  turnNumbers: ReadonlyMap<string, number>;
+  rows: readonly Row[];
+  nodes: readonly Node[] | null;
+  windowed: boolean;
+  /** The full item behind a trimmed one, or undefined while it loads. */
+  resolve: (item: Item) => Item | undefined;
+}) {
+  const turnOfRun = new Map<string, string>();
+  const loadedNodes = new Set<string>();
+  for (const { item } of rows) {
+    if (item.nodeId) loadedNodes.add(item.nodeId);
+    if (item.runId && item.providerTurnId && !turnOfRun.has(item.runId)) {
+      turnOfRun.set(item.runId, item.providerTurnId);
+    }
+  }
+  // A prompt is stored before its provider turn exists.
+  const items = new Map<string, Source[]>();
+  for (const row of rows) {
+    const turnId = row.item.providerTurnId ?? turnOfRun.get(row.item.runId ?? "");
+    if (!turnId) continue;
+    const list = items.get(turnId);
+    if (list) list.push(row);
+    else items.set(turnId, [row]);
+  }
+  const missing = new Set<string>();
+  for (const node of nodes ?? []) {
+    if (
+      node.providerTurnId &&
+      node.status !== "rolled_back" &&
+      (node.kind === "tool_call" || node.kind === "assistant_message") &&
+      !loadedNodes.has(node.id)
+    ) {
+      missing.add(node.providerTurnId);
+    }
+  }
+
+  const windows = new Map<string, Window>();
+  const unresolved: Source[] = [];
+  const raw = [];
+  const maxTokens = new Map<string, number>();
+  const ordered = turns.toSorted(
+    (a, b) => (a.startedAt?.epochMilliseconds ?? 0) - (b.startedAt?.epochMilliseconds ?? 0),
+  );
+  for (const turn of ordered) {
+    const thread = turn.providerThreadId;
+    const complete = nodes ? !missing.has(turn.id) : !windowed;
+    let window = windows.get(thread) ?? emptyWindow(true);
+    if (!complete) window.known = false;
+    const number = turnNumbers.get(turn.id) ?? null;
+    const usage = turn.tokenUsage;
+    const max = usage?.maxTokens ?? maxTokens.get(thread) ?? null;
+    if (max !== null) maxTokens.set(thread, max);
+    const snapshot = () => ({
+      turn: number,
+      thread,
+      max,
+      threshold: usage?.autoCompactThreshold ?? null,
+      known: window.known,
+      pending: window.missingDetails > 0,
+      missingDetails: window.missingDetails,
+      afterSize: window.afterSize,
+      summary: window.summary,
+      sums: { ...window.sums },
+      reasoning: window.reasoning,
+      calls: window.calls,
+      count: window.calls.length,
+    });
+    let promptId: string | null = null;
+    let compacted = false;
+    // The turn's model output, and the part of it written after its last compaction.
+    let written = 0;
+    let kept = 0;
+    for (const row of items.get(turn.id) ?? []) {
+      const { item } = row;
+      if (item.type === "compaction") {
+        if (item.status !== "completed") continue;
+        if (item.beforeTokenCount !== undefined) {
+          raw.push({
+            ...snapshot(),
+            key: item.id,
+            kind: "compaction" as const,
+            used: item.beforeTokenCount,
+            after: item.afterTokenCount ?? null,
+            compacted: true,
+            usage: null,
+            turnUsage: null,
+            itemId: null as string | null,
+          });
+        }
+        window = emptyWindow(complete);
+        window.afterSize = item.afterTokenCount ?? null;
+        window.summary = valueTokens(item.summary);
+        compacted = true;
+        kept = 0;
+        continue;
+      }
+      if (item.type === "user_message") promptId ??= item.id;
+      let full = item;
+      if (needsDetail(item)) {
+        const detail = resolve(item);
+        if (detail && detail.type === item.type) full = detail;
+        else {
+          window.missingDetails++;
+          unresolved.push(row);
+        }
+      }
+      const added = content(full);
+      window.sums.handoff += added.handoff;
+      window.sums.user += added.user;
+      window.sums.reply += added.reply;
+      window.sums.call += added.call;
+      window.sums.result += added.result;
+      written += added.reply + added.call;
+      kept += added.reply + added.call;
+      if (added.call || added.result) {
+        window.calls.push({
+          itemId: item.id,
+          name: describeItem(item).name || item.type,
+          item,
+          turn: number,
+          call: added.call,
+          result: added.result,
+        });
+      }
+    }
+    const reasoning = turn.turnTokenUsage?.reasoningTokens ?? 0;
+    window.reasoning += written ? (reasoning * kept) / written : reasoning;
+    windows.set(thread, window);
+    if (!usage) continue;
+    raw.push({
+      ...snapshot(),
+      key: turn.id,
+      kind: "turn" as const,
+      used: usage.usedTokens,
+      after: null,
+      compacted,
+      usage,
+      turnUsage: turn.turnTokenUsage ?? null,
+      itemId: promptId,
+    });
+  }
+
+  // The system prompt and tool definitions are what stays when the loaded text is taken away.
+  // The smallest such rest in the thread measures them: larger ones also carry handed-over
+  // history or summaries. A tiny rest is an estimate that happens to match, not a system prompt.
+  const baselines = new Map<string, number>();
+  for (const point of raw) {
+    if (!point.known || point.pending || point.afterSize !== null || point.summary) continue;
+    const { user, reply, call, result } = point.sums;
+    const rest = point.used - user - reply - call - result - point.sums.handoff;
+    if (rest >= MIN_SYSTEM)
+      baselines.set(point.thread, Math.min(baselines.get(point.thread) ?? Infinity, rest));
+  }
+
+  const points = raw.map((entry) => {
+    const { sums, reasoning, known, pending, calls: _calls, count: _count, ...point } = entry;
+    let parts: Parts | null = null;
+    let trimmed = false;
+    const system = baselines.get(point.thread) ?? 0;
+    const text = sums.handoff + sums.user + sums.reply + sums.call + sums.result;
+    // Missing history affects the residual, not the text we can already count.
+    // Never infer a system prompt from an incomplete window.
+    if (
+      (known && !pending) ||
+      text > 0 ||
+      point.summary ||
+      point.afterSize ||
+      reasoning ||
+      system
+    ) {
+      if (text > point.used) {
+        // The harness dropped or shortened some of it, usually old tool results.
+        trimmed = true;
+        const scale = point.used / text;
+        parts = {
+          system: 0,
+          carry: 0,
+          handoff: sums.handoff * scale,
+          other: 0,
+          reasoning: 0,
+          user: sums.user * scale,
+          call: sums.call * scale,
+          reply: sums.reply * scale,
+          result: sums.result * scale,
+        };
+      } else {
+        const rest = point.used - text;
+        // Reuse only a baseline observed in a complete window of this provider thread.
+        // The post-compaction measurement already includes the system prompt.
+        const fixed = Math.min(rest, system, point.afterSize ?? Infinity);
+        const carry = Math.min(
+          rest - fixed,
+          point.afterSize === null ? point.summary : point.afterSize - fixed,
+        );
+        const thought = Math.min(rest - fixed - carry, reasoning);
+        parts = {
+          ...sums,
+          system: fixed,
+          carry,
+          reasoning: thought,
+          other: rest - fixed - carry - thought,
+        };
+      }
+    }
+    return { ...point, known, pending, parts, trimmed };
+  });
+  const latest = raw.findLast((point) => point.kind === "turn");
+  return {
+    points,
+    /** Tool calls still in the latest turn's context. */
+    calls: latest ? latest.calls.slice(0, latest.count) : [],
+    /** Items whose full text is still needed, newest first. */
+    unresolved: unresolved.toReversed(),
+  };
+}
+
+export type ContextPoint = ReturnType<typeof contextTimeline>["points"][number];
+export type ContextCall = ReturnType<typeof contextTimeline>["calls"][number];

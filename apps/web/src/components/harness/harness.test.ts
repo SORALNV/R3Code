@@ -1,10 +1,15 @@
+import type {
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ProviderTurn,
+} from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
-import {
-  makeStreamingTimelineFixture,
-  makeStreamingWorkTimelineFixture,
-} from "../../test-fixtures";
+import { makeStreamingWorkTimelineFixture } from "../../test-fixtures";
 import { indexTrajectory, describeItem, matches } from "./trajectory";
-import { breakdown, estimateTokens, generationClock, tokenDetails } from "./metrics";
+import { contextTimeline } from "./contextModel";
+import { estimateTokens, tokenDetails } from "./metrics";
+import { measureTurns, stepCounts, usageStats } from "./usage";
 
 it("indexes visible calls once and keeps run boundaries and failures", () => {
   const fixture = makeStreamingWorkTimelineFixture("reasoning");
@@ -27,17 +32,8 @@ it("indexes visible calls once and keeps run boundaries and failures", () => {
     expect(matches("TOOL", read, term)).toBe(true);
 });
 
-it("estimates visible text, clamps the residual and preserves missing counters", () => {
-  const { entries } = indexTrajectory(makeStreamingTimelineFixture("日本語").visibleTurnItems);
+it("estimates text and preserves missing counters", () => {
   expect(estimateTokens("abcd日本語")).toBe(4);
-  const first = breakdown(entries.slice(0, 1), 100);
-  expect(first).toEqual({ conversation: 2, tools: 0, baseline: 98 });
-  const full = breakdown(entries, 100);
-  expect(full.tools).toBeGreaterThan(0);
-  expect(full.conversation).toBe(8);
-  expect(full.baseline).toBe(100 - full.tools - full.conversation);
-  expect(breakdown(entries, 1).baseline).toBe(0);
-  expect(breakdown(entries, null).baseline).toBeNull();
   expect(tokenDetails(null, undefined)).toEqual({
     input: null,
     measuredInput: null,
@@ -48,41 +44,145 @@ it("estimates visible text, clamps the residual and preserves missing counters",
   });
 });
 
-it("pairs a last-request count only with that message's growth time", () => {
-  const clock = generationClock();
-  const sample = { turnId: "live", running: true, output: undefined, lastOutput: 30 };
-  clock({ ...sample, messageId: undefined, length: 0, now: 0 });
-  clock({ ...sample, messageId: "a", length: 1, now: 10 });
-  clock({ ...sample, messageId: "a", length: 20, now: 1010 });
-  clock({ ...sample, messageId: "b", length: 1, now: 2010 });
-  expect(clock({ ...sample, messageId: "b", length: 20, now: 2510, running: false })).toBe(60);
+const at = (second: number) => DateTime.makeUnsafe(second * 1000);
+const providerTurn = (usage: object | undefined) =>
+  ({
+    id: "turn",
+    startedAt: at(0),
+    completedAt: at(30),
+    turnTokenUsage: usage,
+  }) as unknown as OrchestrationV2ProviderTurn;
+const turnRow = (item: object) =>
+  ({
+    item: { providerTurnId: "turn", ...item },
+  }) as unknown as OrchestrationV2ProjectedTurnItem;
+const tool = (from: number, to: number) =>
+  turnRow({ type: "command_execution", input: "", startedAt: at(from), completedAt: at(to) });
+
+it("totals reported usage and leaves overlapping tool time out of the speed", () => {
+  const turn = providerTurn({
+    usageStatus: "complete",
+    inputTokens: 1000,
+    cachedInputTokens: 800,
+    outputTokens: 500,
+  });
+  expect(usageStats([turn], [tool(5, 20), tool(10, 25)], null)).toMatchObject({
+    estimated: false,
+    total: 1500,
+    uncached: 200,
+    hitRate: 80,
+    latestSpeed: 50,
+  });
+  // An approval asked from inside a tool is time waiting for you, not tool time.
+  const approval = turnRow({ type: "approval_request", startedAt: at(8), completedAt: at(12) });
+  expect(measureTurns([turn], [tool(5, 20), approval], null)[0]!.time).toEqual({
+    generating: 15_000,
+    tools: 11_000,
+    user: 4_000,
+    compaction: 0,
+  });
+  // A folded turn hides its tool timings, so it has no speed until the nodes are loaded.
+  const folded = [turnRow({ type: "command_execution", input: "", deferredWork: {} })];
+  expect(usageStats([turn], folded, null).latestSpeed).toBeNull();
 });
 
-it("accumulates only adjacent growth, excluding calls and idle gaps", () => {
-  const clock = generationClock();
-  const tick = (now: number, length: number, messageId: string | undefined, running = true) =>
-    clock({ turnId: "turn", running, messageId, length, output: 100, now });
-  tick(0, 0, undefined);
-  tick(100, 2, "a");
-  tick(600, 10, "a");
-  tick(650, 0, undefined);
-  tick(850, 2, "b");
-  tick(5000, 3, "b");
-  tick(5500, 8, "b");
-  expect(tick(10000, 8, "b", false)).toBe(100);
+it("estimates output from text for a harness that reports no usage", () => {
+  const reply = turnRow({ type: "assistant_message", text: "a".repeat(120) });
+  const turn = providerTurn({ usageStatus: "unavailable" });
+  expect(usageStats([turn], [reply], null)).toMatchObject({
+    estimated: true,
+    total: null,
+    hitRate: null,
+    output: 30,
+    latestSpeed: 1,
+  });
 });
 
-it("does not compute throughput for restored history or a partial live turn", () => {
-  const sample = {
-    turnId: "turn",
-    messageId: "a",
-    length: 50,
-    output: 100,
-    now: 100,
-    running: false,
-  };
-  expect(generationClock()(sample)).toBeNull();
-  const clock = generationClock();
-  clock({ ...sample, running: true });
-  expect(clock({ ...sample, length: 75, now: 500 })).toBeNull();
+it("adds only rows newer than the fetched nodes to the step count", () => {
+  const nodes = [
+    { id: "a", kind: "tool_call" },
+    { id: "b", kind: "assistant_message" },
+    { id: "c", kind: "reasoning" },
+  ] as unknown as OrchestrationV2ExecutionNode[];
+  const entry = (nodeId: string) =>
+    ({
+      role: "TOOL",
+      row: { sourceThreadId: "thread", item: { nodeId } },
+    }) as unknown as ReturnType<typeof indexTrajectory>["entries"][number];
+  const entries = [entry("a"), entry("d")];
+  expect(stepCounts(entries, nodes, "thread", new Set())).toEqual({ steps: 3, tools: 2 });
+  expect(stepCounts(entries, null, "thread", new Set())).toEqual({ steps: 2, tools: 2 });
+});
+
+it("splits each turn's context and starts over at a compaction", () => {
+  const turn = (id: string, second: number, usedTokens: number) =>
+    ({
+      id,
+      providerThreadId: "harness",
+      startedAt: at(second),
+      tokenUsage: { usedTokens },
+      turnTokenUsage: { reasoningTokens: 30 },
+    }) as unknown as OrchestrationV2ProviderTurn;
+  const row = (providerTurnId: string, item: object) =>
+    ({
+      item: { id: providerTurnId + "-item", providerTurnId, status: "completed", ...item },
+    }) as unknown as OrchestrationV2ProjectedTurnItem;
+  const reply = (id: string, tokens: number) =>
+    row(id, { type: "assistant_message", text: "a".repeat(tokens * 4) });
+  const timeline = (turns: OrchestrationV2ProviderTurn[], windowed: boolean) =>
+    contextTimeline({
+      turns,
+      turnNumbers: new Map(),
+      rows: [
+        reply("one", 10),
+        row("two", { type: "compaction", beforeTokenCount: 200 }),
+        reply("two", 500),
+      ],
+      nodes: null,
+      windowed,
+      resolve: (item) => item,
+    }).points;
+  const turns = [turn("one", 0, 2100), turn("two", 1, 120)];
+  const [first, before, last] = timeline(turns, false);
+  expect(first!.parts).toMatchObject({ system: 2090, reasoning: 0, other: 0, reply: 10 });
+  expect(before!.parts).toMatchObject({ system: 190, reply: 10 });
+  // More text than the harness counts: it dropped some, so the text is scaled to fit.
+  expect([last!.trimmed, last!.parts!.reply]).toEqual([true, 120]);
+  // What is left after the system prompt is thinking first, as far as the harness reported it.
+  const grown = timeline([turn("one", 0, 2100), turn("two", 1, 3000)], false);
+  expect(grown[2]!.parts).toMatchObject({ system: 2090, reasoning: 30, other: 380, reply: 500 });
+  // A missing node must not erase known content or inflate the system estimate.
+  const partial = timeline(turns, true);
+  expect(partial[0]!.parts).toMatchObject({ reply: 10, system: 0, other: 2060 });
+  expect(partial[1]!.parts).toMatchObject({ reply: 10, system: 0, reasoning: 30, other: 160 });
+  expect(partial[2]!.parts!.reply).toBe(120);
+});
+
+it("uses a complete baseline only within its provider thread and counts retained context once", () => {
+  const turns = ["a", "b", "c"].map((id, i) => ({
+    id,
+    providerThreadId: i === 2 ? "other" : "same",
+    startedAt: at(i),
+    tokenUsage: { usedTokens: i === 0 ? 3000 : 6000 },
+  })) as unknown as OrchestrationV2ProviderTurn[];
+  const rows = [
+    { type: "compaction", afterTokenCount: 5000, summary: "short" },
+    { type: "handoff", summary: "a".repeat(400) },
+    { type: "assistant_message", text: "", textOmitted: true },
+  ].map((item, i) => ({
+    item: { ...item, id: String(i), providerTurnId: "b", status: "completed" },
+  })) as unknown as OrchestrationV2ProjectedTurnItem[];
+  const { points, unresolved } = contextTimeline({
+    turns,
+    rows,
+    turnNumbers: new Map(),
+    nodes: null,
+    windowed: false,
+    resolve: () => undefined,
+  });
+  expect(unresolved).toHaveLength(1);
+  expect(points[1]!.parts).toMatchObject({ system: 3000, carry: 2000, handoff: 100, other: 900 });
+  expect(points[2]!.parts?.system).toBe(6000);
+  for (const point of points)
+    expect(Object.values(point.parts!).reduce((a, b) => a + b, 0)).toBe(point.used);
 });

@@ -37,6 +37,7 @@ export function readRawAudioChoice() {
 const CleanupGrant = Schema.NullOr(Schema.String);
 const decodeChoice = Schema.decodeSync(Schema.fromJsonString(AudioChoice));
 const readChoice = () => readLocalStorageValue(AUDIO_KEY, null, AudioChoice);
+export { readChoice as readAudioChoice };
 
 function readSaveMarker(id: string | undefined) {
   try {

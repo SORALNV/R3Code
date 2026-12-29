@@ -21,6 +21,29 @@ T3 Connect の認証は ClerkKit を使い、公式アプリと別のキーチ�
 
 メール認証に対応しないアカウントでは、**Connection → Open Official Web App in Browser** から公式版を利用できます。公式 Web 版にはフォークの変更は反映されません。公式デスクトップの認証と独自 UI を併用したい場合は **View → Use Custom Frontend…** で `R3Code.app/Contents/Resources/Frontend` を指定できます。公式アプリ側でローカル環境を無効にして使ってください。
 
+## 音声入力
+
+公式デスクトップと同じ Apple Speech のヘルパー（`native/apple-speech`）を同梱し、この Mac 上で文字起こしします。macOS 26 以降が対象です。音声の送り先を一度も選んでいなければ Apple Speech を使い、**Settings → Voice** で接続先のモデルやクラウドへの変更、無効化ができます。初回は macOS のマイク許可を確認し、言語モデルがなければ Apple からダウンロードします。アドホック署名のため、アプリの更新後にマイク許可を再び確認することがあります。
+
+## Context タブ
+
+**Context** は、コンテキストが何で埋まっているかと、その推移を表示します。下のバーの **Ctx** を開いて **コンテキストの詳細を見る** からも開けます。
+
+- 現在のコンテキスト量と内訳、自動圧縮までの残り(上限)、圧縮回数、キャッシュ率、1 ターンの平均増加
+- ターンごとと圧縮直前の棒グラフ。色分けは **内訳**(システム / ツール、圧縮後に残った内容、引き継ぎテキスト、その他のオーバーヘッド、不明、思考、あなたのメッセージ、ツール呼び出し、返答、ツール結果)と **キャッシュ**(キャッシュから読み込み、新しい入力、出力)を切り替えます。表でも表示できます。
+- ターンごとに送った入力の合計と、キャッシュ読み込み・書き込み・非キャッシュの割合
+- 現在のコンテキスト内で、ツールごとの使用量と大きいもの上位 10 件。クリックすると Trajectory の該当位置を開きます。
+
+同期されるイベントはツールの出力を省いているため、このタブと Ctx の内訳を開いたときに `orchestration.getTurnItem` で 1 件ずつ取得します。同時に 8 件まで、Context は新しい方から 2,000 件ずつ、Ctx は直近 600 件を取得します。残りは Context のボタンで取得できます。未取得分があるときは読み込み済みの内容を表示し、残りを「不明」として扱います。
+
+## Stats タブ
+
+Chat と Trajectory の隣の **Stats** は、開いているスレッドを集計します。作業時間・出力・平均速度・キャッシュ率、時間の内訳(生成、ツール、あなたの応答待ち、コンテキスト圧縮)、ターンごとの時間・速度・コンテキスト量、時間がかかったツール呼び出し、ツール別とモデル別の表を表示します。グラフの列や呼び出しをクリックすると Trajectory の該当位置を開きます。時間とトークンはスレッド全体が対象です。ツール名と時間がかかった呼び出しは読み込み済みの履歴だけが対象で、**Load more history** で広げられます。
+
+## グラフの拡大
+
+Context と Stats のグラフ、内訳の帯、Trajectory のレーン、Settings の Usage グラフは、トラックパッドのピンチか ⌘ を押しながらのスクロールで拡大・縮小できます。棒グラフと Usage グラフは右上のボタンでも操作できます。変わるのは横幅だけで、短い期間を大きく見るか、長い期間をまとめて見るかを選べます。拡大中は横にスクロールします。
+
 ## ビルド
 
 Apple Silicon の Mac で Xcode 26 以降、Swift 6.2 以降、Rust、リポジトリ指定の Node と pnpm を用意し、依存関係をインストールしたリポジトリのルートで実行します。
@@ -47,18 +70,24 @@ DYLD_LIBRARY_PATH="$PWD/auth/.build/release" MACOSX_DEPLOYMENT_TARGET=14.0 cargo
 
 リポジトリルートから見た変更範囲はすべて `apps/web/` 内です。
 
-| 場所                      | ファイルと役割                                                                                                                                                 |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/components/`         | `ChatView.tsx` にタブとバーを配置。 `HostedEmptyState.tsx` は R3Code のときだけ専用ホームを表示                                                                |
-| `src/components/harness/` | `Telemetry.tsx`, `metrics.ts`, `TrajectoryView.tsx`, `EventRows.tsx`, `trajectory.ts`, `harness.test.ts`, `Harness.browser.test.tsx`                           |
-| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                     |
-| `src/`                    | `branding.ts`, `hostedPairing.ts`, `cloud/dpop.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携 |
-| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `icon.swift`, `package.sh`, `.gitignore`, `README.md` |
-| `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`, `Sources/Connect/DeviceProof.swift`                                                      |
+| 場所                      | ファイルと役割                                                                                                                                                                                                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/components/`         | `ChatView.tsx` にタブとバーを配置。 `HostedEmptyState.tsx` は R3Code のときだけ専用ホームを表示                                                                                                                                                                              |
+| `src/components/harness/` | `Telemetry.tsx`, `metrics.ts`, `usage.ts`, `records.ts`, `Stats.tsx`, `turnStats.ts`, `ContextView.tsx`, `contextData.ts`, `contextModel.ts`, `parts.tsx`, `zoom.tsx`, `TrajectoryView.tsx`, `EventRows.tsx`, `trajectory.ts`, `harness.test.ts`, `Harness.browser.test.tsx` |
+| `src/components/usage/`   | `UsageProviderChart.tsx` に拡大操作を追加                                                                                                                                                                                                                                    |
+| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                                                                                                                                   |
+| `src/speech/`             | `appleSpeech.ts`, `browserVoiceInput.ts`, `voiceConsent.ts` で R3Code の Apple Speech を接続                                                                                                                                                                                 |
+| `src/`                    | `index.css`, `branding.ts`, `hostedPairing.ts`, `cloud/dpop.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携                                                                                                  |
+| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `icon.swift`, `package.sh`, `src/speech.rs`, `.gitignore`, `README.md`                                                                                              |
+| `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`, `Sources/Connect/DeviceProof.swift`                                                                                                                                                                    |
 
 ## 表示値の読み方
 
 - コンテキストは `deriveLatestContextWindowSnapshot` の `usedTokens`、`maxTokens`、`usedPercentage`、`remainingTokens`、`autoCompactThreshold` を使用します。詳細は `lastInputTokens`、`lastCachedInputTokens`、`lastOutputTokens`、`lastReasoningOutputTokens` を優先し、対応する通常値、条件の合う `turnTokenUsage` を参照します。キャッシュ率は同じ計測区間の入力を分母にします。
-- 会話とツールは読み込み済みテキストの概算です。ASCII は 4 文字で約 1 トークン、その他は 1 文字で約 1 トークンとし、実測入力から両者を引いた残りを 0 以上に丸めて System / Tools と表示します。生のシステムプロンプトやスキーマは取得しません。
-- TPS は `turnTokenUsage.outputTokens` と出力が増加した実測時間を使います。推論を含む出力への二重加算を避けます。最後のリクエストの `tokenUsage.outputTokens` しかない場合はそのメッセージの実測時間のみを使います。ツール待ちや 1.5 秒を超える無更新区間を除外します。値がない場合はダッシュまたは非表示です。
+- 内訳は推定です。合計はハーネスの `tokenUsage.usedTokens` で、直近の圧縮より後の本文を ASCII は 4 文字で約 1 トークン、その他は 1 文字で約 1 トークン、画像は 1 枚 1600 トークンとして数えます。思考は `turnTokenUsage.reasoningTokens`、システム / ツールは「合計から本文を引いた残り」がスレッド内で最も小さい値です。残りは「要約・引き継ぎ・その他」です。本文が合計を超える場合は縮めて表示します。
+- 累計トークンは、巻き戻していない各ターンの `turnTokenUsage` の合計です。`inputTokens` はキャッシュ分を含むため、非キャッシュ入力は `inputTokens - cachedInputTokens` です。実行中のターンは完了後に加算し、サブエージェント分は含みません。
+- 使用量を報告しないハーネス（このホストでは Mistral Vibe）の完了ターンは、読み込み済みの本文とツール入力から出力だけを推定し、値に `≈` を付けます。入力は数えません。DeepSeek Harness は応答のあるターンがなく未確認です。
+- 速度（tok/s）は、ターンの出力トークンを「ターンの経過時間からツール実行と承認待ちを除いた時間」で割った概算です。最初の応答までの待ちは含みます。
+- ステップはアシスタントの返答 1 件またはツール呼び出し 1 件です。
+- 読み込み済みの履歴で足りない場合は `orchestration.getThreadProjection` の `providerTurns`、`runs`、`attempts`、`nodes` を取得します。100 ターンを超えるスレッドの `nodes` はトークン使用量、Stats、Context を開いたときに取得します。下限の値には `+` を付けます。
 - イベントは `runId`、`providerTurnId`、`item.type`、`status`、`startedAt`、`completedAt` 等の同期済み情報を基に表示します。会話は `user_message` と `assistant_message`、ツールは `command_execution`、`dynamic_tool`、`file_change`、`file_search`、`web_search`、`subagent` を扱います。種類に応じて `toolName`、`input`、`output`、`results`、`result`、`diffStr` 等を参照します。省略されたデータを復元する機能はありません。

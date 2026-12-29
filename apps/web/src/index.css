@@ -296,6 +296,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-guest: var(--guest);
   --color-guest-foreground: var(--guest-foreground);
   --color-guest-surface: var(--guest-surface);
+  --color-chart-model: var(--color-violet-500);
+  --color-chart-compaction: var(--color-teal-600);
+  --color-chart-call: var(--color-pink-600);
+  --color-chart-cache: var(--color-teal-600);
+  --color-chart-tool: var(--color-amber-600);
+  --color-chart-unknown: #000000;
+  --color-chart-reasoning: var(--color-teal-600);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);

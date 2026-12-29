@@ -1,0 +1,413 @@
+import { useGT, useMessages } from "gt-react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { useState } from "react";
+import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { compact, DataTable, height, markAbove, Section, Tiles } from "./parts";
+import { useThreadRecords } from "./records";
+import { COLUMN_GAP, columnSize, columnTrack, useZoom, ZoomBar, ZoomButtons } from "./zoom";
+import { modelStats, timeTotals, toolStats, turnSeries, type TurnPoint } from "./turnStats";
+import { HistoryButton } from "./TrajectoryView";
+import { missingValue } from "./trajectory";
+import { measureTurns, sumUsage } from "./usage";
+
+// Colors follow the Trajectory lanes: model violet, tools amber, you blue.
+const PHASES = ["generating", "tools", "user", "compaction"] as const;
+const PHASE_COLOR = {
+  generating: "bg-chart-model",
+  tools: "bg-chart-tool",
+  user: "bg-blue-500",
+  compaction: "bg-chart-compaction",
+};
+
+const rate = (value: number | null) =>
+  value === null ? missingValue : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
+
+function useFormats() {
+  const gt = useGT();
+  const m = useMessages();
+  return {
+    // formatDuration reads nothing as "1ms"; a wait that never happened is zero.
+    duration: (ms: number | null) =>
+      ms === null ? missingValue : ms === 0 ? "0s" : formatDuration(ms, m),
+    output: ({ usage }: Pick<TurnPoint, "usage">) =>
+      (usage.estimated ? "≈" : "") + compact(usage.output) + (usage.incomplete ? "+" : ""),
+    phase: {
+      generating: gt`Generating`,
+      tools: gt`Tools`,
+      user: gt`Waiting for you`,
+      compaction: gt`Compaction`,
+    },
+  };
+}
+
+function TimeSplit({ total }: { total: ReturnType<typeof timeTotals>["total"] }) {
+  const format = useFormats();
+  const sum = PHASES.reduce((value, phase) => value + total[phase], 0);
+  const phases = PHASES.filter((phase) => total[phase] > 0);
+  return (
+    <>
+      <ZoomBar className="gap-0.5">
+        {phases.map((phase) => (
+          <span
+            key={phase}
+            className={PHASE_COLOR[phase]}
+            style={{ flexGrow: total[phase], flexBasis: 0 }}
+          />
+        ))}
+      </ZoomBar>
+      <dl className="space-y-1">
+        {phases.map((phase) => (
+          <div key={phase} className="flex items-center gap-2">
+            <dt className="flex flex-1 items-center gap-2">
+              <span aria-hidden className={cn("size-2 rounded-sm", PHASE_COLOR[phase])} />
+              {format.phase[phase]}
+            </dt>
+            <dd>{format.duration(total[phase])}</dd>
+            <dd className="w-10 text-right text-muted-foreground">
+              {Math.round((total[phase] / sum) * 100)}%
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+/** Three measures on their own scales, one column per turn, so a turn lines up across them. */
+function TurnChart({ turns, open }: { turns: TurnPoint[]; open: (turn: TurnPoint) => void }) {
+  const gt = useGT();
+  const format = useFormats();
+  const [hovered, setHovered] = useState<string | null>(null);
+  const { view, track, zoomBy, showAll } = useZoom({
+    count: turns.length,
+    step: 6,
+    startAtEnd: true,
+  });
+  const maxDuration = Math.max(0, ...turns.map((turn) => turn.durationMs ?? 0));
+  const maxSpeed = Math.max(0, ...turns.map((turn) => turn.usage.averageSpeed ?? 0));
+  const maxContext = Math.max(0, ...turns.map((turn) => turn.context ?? 0));
+  const labelEvery = turns.length > 400 ? 100 : turns.length > 60 ? 20 : turns.length > 24 ? 5 : 1;
+  const describe = (turn: TurnPoint) =>
+    [
+      gt`Turn ${turn.number}`,
+      turn.model,
+      format.duration(turn.durationMs),
+      ...PHASES.flatMap((phase) => {
+        const time = turn.time?.[phase];
+        return time ? [format.phase[phase] + " " + format.duration(time)] : [];
+      }),
+      format.output(turn) + " tok",
+      rate(turn.usage.averageSpeed),
+      gt`Context` + " " + (turn.context === null ? missingValue : compact(turn.context)),
+    ].join(" · ");
+  const shown = turns.find((turn) => turn.id === hovered) ?? turns.at(-1);
+  const hasCompaction = turns.some((turn) => turn.compacted);
+  return (
+    <div className="space-y-2">
+      <p className="min-h-8 text-muted-foreground">{shown && describe(shown)}</p>
+      <div className="flex justify-end">
+        <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
+      </div>
+      <div className="flex gap-2">
+        <div className="flex w-20 shrink-0 flex-col gap-3 text-2xs text-muted-foreground">
+          {(
+            [
+              ["h-24", gt`Time`, format.duration(maxDuration)],
+              ["h-14", gt`Speed`, rate(maxSpeed || null)],
+              ["h-14", gt`Context`, maxContext ? compact(maxContext) : missingValue],
+            ] as const
+          ).map(([size, label, max]) => (
+            <div key={label} className={size}>
+              <div className="text-foreground">{label}</div>
+              <div>{max}</div>
+            </div>
+          ))}
+        </div>
+        <div ref={view} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:thin]">
+          <div ref={track} className="flex" style={columnTrack(turns.length, 6)}>
+            {turns.map((turn, index) => (
+              <button
+                key={turn.id}
+                type="button"
+                aria-label={describe(turn)}
+                onPointerEnter={() => setHovered(turn.id)}
+                onFocus={() => setHovered(turn.id)}
+                onClick={() => open(turn)}
+                style={columnSize(6)}
+                className={cn(
+                  "@container flex flex-1 basis-0 flex-col gap-3 hover:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+                  COLUMN_GAP,
+                )}
+              >
+                <span className="flex h-24 flex-col justify-end border-b border-border">
+                  {turn.time ? (
+                    <span
+                      className="flex flex-col-reverse gap-px overflow-hidden rounded-t"
+                      style={height(turn.durationMs ?? 0, maxDuration)}
+                    >
+                      {PHASES.map((phase) => (
+                        <span
+                          key={phase}
+                          className={PHASE_COLOR[phase]}
+                          style={{ flexGrow: turn.time![phase], flexBasis: 0 }}
+                        />
+                      ))}
+                    </span>
+                  ) : (
+                    <span
+                      className="rounded-t bg-muted-foreground/30"
+                      style={height(turn.durationMs ?? 0, maxDuration)}
+                    />
+                  )}
+                </span>
+                <span className="flex h-14 flex-col justify-end border-b border-border">
+                  <span
+                    className={cn("rounded-t", PHASE_COLOR.generating)}
+                    style={height(turn.usage.averageSpeed ?? 0, maxSpeed)}
+                  />
+                </span>
+                <span className="relative flex h-14 flex-col justify-end border-b border-border">
+                  <span
+                    className="rounded-t bg-muted-foreground/50"
+                    style={height(turn.context ?? 0, maxContext)}
+                  />
+                  {turn.compacted && (
+                    <span
+                      className={cn(
+                        "absolute inset-x-px mb-0.5 h-1 rounded-full",
+                        PHASE_COLOR.compaction,
+                      )}
+                      style={{ bottom: markAbove(turn.context ?? 0, maxContext) }}
+                    />
+                  )}
+                </span>
+                <span className="relative h-4 text-2xs text-muted-foreground">
+                  <span
+                    className={cn(
+                      "absolute left-1/2 -translate-x-1/2",
+                      index % labelEvery !== 0 && "hidden @min-[1.125rem]:inline",
+                    )}
+                  >
+                    {turn.number}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {hasCompaction && (
+        <p className="flex items-center gap-2 text-2xs text-muted-foreground">
+          <span aria-hidden className={cn("h-1 w-3 rounded-full", PHASE_COLOR.compaction)} />
+          {gt`Context was compacted in this turn`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Stats({
+  thread,
+  bottom,
+  openEvent,
+}: {
+  thread: ScopedThreadRef;
+  bottom: number;
+  openEvent: (itemId: string) => void;
+}) {
+  const gt = useGT();
+  const format = useFormats();
+  const [table, setTable] = useState(false);
+  const { rows, history, index, windowed, nodes, loadingNodes, runs, attempts, turns } =
+    useThreadRecords(thread, true);
+  const measured = measureTurns(turns, rows, nodes, history.hasMoreHistory);
+  const totals = sumUsage(measured);
+  const time = timeTotals(measured);
+  const series = turnSeries(measured, runs, attempts, rows);
+  const tools = toolStats(index.entries, thread.threadId, series);
+  const open = (turn: TurnPoint) => {
+    if (turn.itemId) openEvent(turn.itemId);
+  };
+  return (
+    <section
+      aria-label={gt`Stats`}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-background scrollbar-gutter-both text-xs text-foreground tabular-nums"
+      style={{ marginBottom: bottom }}
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-4">
+        {windowed && (
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            <p>
+              {loadingNodes
+                ? gt`Loading the whole thread…`
+                : gt`Tool names and slowest calls cover loaded history only.`}
+            </p>
+            <HistoryButton thread={thread} anchors={index.deferred} />
+          </div>
+        )}
+        <Tiles
+          tiles={[
+            [gt`Working time`, format.duration(time.durationMs || null)],
+            [gt`Output`, format.output({ usage: totals }) + " tok"],
+            [gt`Speed, average`, rate(totals.averageSpeed)],
+            [
+              gt`Cache hit`,
+              totals.hitRate === null ? missingValue : Math.round(totals.hitRate) + "%",
+            ],
+          ]}
+        />
+        {!series.length && (
+          <p className="py-8 text-center text-muted-foreground">{gt`No events yet`}</p>
+        )}
+        {time.durationMs > 0 && (
+          <Section title={gt`Where the time went`}>
+            <TimeSplit total={time.total} />
+            {time.unknown > 0 && (
+              <p className="text-2xs text-muted-foreground">
+                {gt`Turns without tool timings are left out: ${time.unknown}`}
+              </p>
+            )}
+          </Section>
+        )}
+        {series.length > 0 && (
+          <Section
+            title={gt`By turn`}
+            action={
+              <Button
+                size="compact"
+                variant="ghost-muted"
+                aria-pressed={table}
+                onClick={() => setTable(!table)}
+              >
+                {table ? gt`Show chart` : gt`Show table`}
+              </Button>
+            }
+          >
+            {table ? (
+              <div className="max-h-80 overflow-y-auto">
+                <DataTable
+                  head={[
+                    gt`Turn`,
+                    gt`Time`,
+                    format.phase.generating,
+                    format.phase.tools,
+                    format.phase.user,
+                    gt`Output`,
+                    gt`Speed`,
+                    gt`Context`,
+                  ]}
+                  rows={series.map((turn) => ({
+                    key: turn.id,
+                    cells: [
+                      <button
+                        key="turn"
+                        type="button"
+                        className="underline-offset-2 hover:underline"
+                        onClick={() => open(turn)}
+                      >
+                        {turn.number}
+                      </button>,
+                      format.duration(turn.durationMs),
+                      format.duration(turn.time?.generating ?? null),
+                      format.duration(turn.time?.tools ?? null),
+                      format.duration(turn.time?.user ?? null),
+                      format.output(turn),
+                      rate(turn.usage.averageSpeed),
+                      turn.context === null ? missingValue : compact(turn.context),
+                    ],
+                  }))}
+                />
+              </div>
+            ) : (
+              <TurnChart turns={series} open={open} />
+            )}
+          </Section>
+        )}
+        {tools.slowest.length > 0 && (
+          <Section title={gt`Slowest tool calls`}>
+            <ol>
+              {tools.slowest.map((call) => (
+                <li key={call.id}>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          onClick={() => openEvent(call.id)}
+                          className="flex w-full items-center gap-2 border-b border-border/50 py-1 text-left hover:bg-muted"
+                        />
+                      }
+                    >
+                      <span className="w-8 shrink-0 text-muted-foreground">
+                        {call.turn === null ? "" : "#" + call.turn}
+                      </span>
+                      <span className="max-w-32 shrink-0 truncate font-mono">{call.name}</span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                        {call.summary}
+                      </span>
+                      {call.failed && <span className="shrink-0 text-error">{gt`Failed`}</span>}
+                      <span className="shrink-0">{format.duration(call.durationMs)}</span>
+                    </TooltipTrigger>
+                    <TooltipPopup>
+                      <div className="max-w-96 font-mono break-words">
+                        {call.summary || call.name}
+                      </div>
+                    </TooltipPopup>
+                  </Tooltip>
+                </li>
+              ))}
+            </ol>
+          </Section>
+        )}
+        {tools.tools.length > 0 && (
+          <Section title={gt`Tools used`}>
+            <DataTable
+              head={[gt`Tool`, gt`Calls`, gt`Failed`, gt`Time`]}
+              rows={tools.tools.map((tool) => ({
+                key: tool.name,
+                cells: [
+                  <span key="name" className="block max-w-64 truncate font-mono">
+                    {tool.name}
+                  </span>,
+                  tool.calls.toLocaleString(),
+                  tool.failed ? <span className="text-error">{tool.failed}</span> : 0,
+                  format.duration(tool.durationMs),
+                ],
+              }))}
+            />
+            <p className="text-2xs text-muted-foreground">
+              {gt`Calls that ran in parallel each count in full here.`}
+            </p>
+          </Section>
+        )}
+        {series.length > 0 && (
+          <Section title={gt`Models`}>
+            <DataTable
+              head={[gt`Model`, gt`Turns`, gt`Output`, gt`Speed`, gt`Cache hit`]}
+              rows={modelStats(series).map((model) => ({
+                key: model.model,
+                cells: [
+                  <span key="name" className="block max-w-64 truncate font-mono">
+                    {model.model}
+                  </span>,
+                  model.turns.toLocaleString(),
+                  format.output(model),
+                  rate(model.usage.averageSpeed),
+                  model.usage.hitRate === null
+                    ? missingValue
+                    : Math.round(model.usage.hitRate) + "%",
+                ],
+              }))}
+            />
+          </Section>
+        )}
+        <p className="text-2xs text-muted-foreground">
+          {gt`A running turn is added when it finishes. Speed leaves out tool and approval time.`}
+        </p>
+      </div>
+    </section>
+  );
+}

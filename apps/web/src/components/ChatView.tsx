@@ -47,7 +47,9 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
-import { HarnessTabs, Trajectory } from "./harness/TrajectoryView";
+import { HarnessTabs, Trajectory, type HarnessView } from "./harness/TrajectoryView";
+import { ContextView } from "./harness/ContextView";
+import { Stats } from "./harness/Stats";
 import { Telemetry } from "./harness/Telemetry";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -3386,15 +3388,20 @@ export default function ChatView(props: ChatViewProps) {
   const timelineSkills = activeProviderStatus
     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
     : EMPTY_PROVIDER_SKILLS;
-  const [trajectoryKey, setTrajectoryKey] = useState<string | null>(null);
+  const [harness, setHarness] = useState<{
+    key: string;
+    view: HarnessView;
+    focus?: string;
+  } | null>(null);
   const harnessThread = isServerThread && !embedded ? routeThreadDetailRef : null;
-  const trajectoryOpen = harnessThread !== null && trajectoryKey === routeThreadKey;
-  if (trajectoryKey !== null && trajectoryKey !== routeThreadKey) setTrajectoryKey(null);
-  const changeView = (open: boolean) => {
-    if (open) closeThreadFindIn(routeThreadKey);
-    setTrajectoryKey(open ? routeThreadKey : null);
+  const harnessView = harnessThread && harness?.key === routeThreadKey ? harness.view : "chat";
+  if (harness !== null && harness.key !== routeThreadKey) setHarness(null);
+  const changeView = (view: HarnessView, focus?: string) => {
+    if (view !== "chat") closeThreadFindIn(routeThreadKey);
+    setHarness(view === "chat" ? null : { key: routeThreadKey, view, ...(focus ? { focus } : {}) });
   };
-  const threadFindEnabled = isServerThread && !trajectoryOpen && serverConfig?.threadFind === true;
+  const threadFindEnabled =
+    isServerThread && harnessView === "chat" && serverConfig?.threadFind === true;
   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
@@ -4286,7 +4293,7 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        {harnessThread && <HarnessTabs active={trajectoryOpen} onChange={changeView} />}
+        {harnessThread && <HarnessTabs view={harnessView} onChange={changeView} />}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{
@@ -4330,23 +4337,41 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
-            {trajectoryOpen && (
+            {harnessThread && harnessView === "trajectory" && (
               <Trajectory
                 key={routeThreadKey}
                 thread={harnessThread}
                 bottom={composerTimelineInset}
+                focus={harness?.focus}
+              />
+            )}
+            {harnessThread && harnessView === "context" && (
+              <ContextView
+                key={routeThreadKey}
+                thread={harnessThread}
+                context={activeContextWindow}
+                bottom={composerTimelineInset}
+                openEvent={(itemId) => changeView("trajectory", itemId)}
+              />
+            )}
+            {harnessThread && harnessView === "stats" && (
+              <Stats
+                key={routeThreadKey}
+                thread={harnessThread}
+                bottom={composerTimelineInset}
+                openEvent={(itemId) => changeView("trajectory", itemId)}
               />
             )}
             <div
               {...conversationArea}
-              inert={trajectoryOpen}
+              inert={harnessView !== "chat"}
               onPointerDownCapture={(event) => {
                 if (!event.isPrimary || event.button !== 0) return;
                 lockSelectionDuringTimelineDrag(composerOverlayElement, view);
               }}
               className={cn(
                 "flex min-h-0 flex-1 flex-col bg-background",
-                trajectoryOpen ? "invisible absolute inset-0" : "relative",
+                harnessView !== "chat" ? "invisible absolute inset-0" : "relative",
               )}
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
@@ -4827,7 +4852,10 @@ export default function ChatView(props: ChatViewProps) {
                           key={routeThreadKey}
                           thread={harnessThread}
                           context={activeContextWindow}
-                          onTrajectory={() => changeView(true)}
+                          onOpenContext={() => changeView("context")}
+                          onToggleTrajectory={() =>
+                            changeView(harnessView === "trajectory" ? "chat" : "trajectory")
+                          }
                         />
                       )}
                       {isDraftHeroState && composerBannerItems.length > 0 ? (
