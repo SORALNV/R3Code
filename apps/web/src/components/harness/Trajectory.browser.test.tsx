@@ -1,12 +1,14 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { commands, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { environmentThreadDetails } from "../../state/threads";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import { Trajectory } from "./TrajectoryView";
+import { TrajectoryScrubber } from "./TrajectoryScrubber";
+import { describeItem, indexTrajectory } from "./trajectory";
 
 it("virtualizes a long thread, folds reads, reveals a jump target and shows a diff", async () => {
   const fixture = makeStreamingTimelineFixture("Streaming");
@@ -70,21 +72,25 @@ it("drags the time thumb across idle time without snapping it to the nearest eve
   await expect.element(slider).toBeVisible();
   const input = slider.element() as HTMLInputElement;
   const box = input.getBoundingClientRect();
-  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
-  const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", dx: number, bounds = box) =>
-    cdp().send("Input.dispatchMouseEvent", {
-      type,
-      x: frame.left + bounds.left + dx,
-      y: frame.top + bounds.top + bounds.height / 2,
-      button: "left",
-      buttons: type === "mouseReleased" ? 0 : 1,
-      clickCount: 1,
+  const move = (fraction: number) =>
+    userEvent.hover(slider, {
+      position: { x: box.width * fraction, y: box.height / 2 },
     });
-  await mouse("mousePressed", 8);
-  await mouse("mouseMoved", box.width * 0.3);
-  expect(input.valueAsNumber / Number(input.max)).toBeCloseTo(0.3, 1);
-  await mouse("mouseMoved", box.width * 0.7);
-  await mouse("mouseReleased", box.width * 0.7);
+  await move(11 / box.width);
+  await commands.pointerDown();
+  try {
+    for (const fraction of [0.3, 0.7, 0.2, 0.7]) {
+      await move(fraction);
+      expect(input.valueAsNumber / Number(input.max)).toBeCloseTo(fraction, 1);
+      expect(
+        screen.container
+          .querySelector('[data-event][aria-current="true"]')
+          ?.getAttribute("data-event"),
+      ).toBe("history-user-item");
+    }
+  } finally {
+    await commands.pointerUp();
+  }
   expect(input.valueAsNumber / Number(input.max)).toBeCloseTo(0.7, 1);
   await expect
     .poll(() =>
@@ -99,10 +105,49 @@ it("drags the time thumb across idle time without snapping it to the nearest eve
   const blocks = screen.getByRole("button", { name: /^USER .*completed$/ });
   const first = blocks.first().element();
   const before = first.getBoundingClientRect();
-  await mouse("mousePressed", before.width * 0.7, before);
-  await mouse("mouseMoved", before.width * 0.7 + 45, before);
-  await mouse("mouseReleased", before.width * 0.7 + 45, before);
+  const lane = first.parentElement!;
+  const rect = lane.getBoundingClientRect();
+  const x = before.left + before.width * 0.7 - rect.left;
+  const y = before.top + before.height / 2 - rect.top;
+  await userEvent.hover(lane, { position: { x, y } });
+  await commands.pointerDown();
+  try {
+    await userEvent.hover(lane, { position: { x: x + 45, y } });
+  } finally {
+    await commands.pointerUp();
+  }
   expect(first.getBoundingClientRect().left - before.left).toBeCloseTo(45, 0);
   await userEvent.click(blocks.last());
   await expect.element(blocks.last()).toHaveAttribute("aria-current", "true");
+});
+
+it("drags the time thumb on a stable scale while new events arrive", async () => {
+  const fixture = makeStreamingTimelineFixture("Streaming");
+  const steps = indexTrajectory(fixture.visibleTurnItems).entries.map((entry) => ({
+    ...entry,
+    data: describeItem(entry.row.item),
+  }));
+  const onSeek = vi.fn();
+  const view = (count: number) => (
+    <TrajectoryScrubber steps={steps.slice(0, count)} cursor={null} onSeek={onSeek} />
+  );
+  await using screen = await render(view(2), { router: false });
+  const slider = screen.getByRole("slider", { name: "Time" });
+  const input = slider.element() as HTMLInputElement;
+  const max = input.max;
+  const { width, height } = input.getBoundingClientRect();
+  await userEvent.hover(slider, { position: { x: width / 2, y: height / 2 } });
+  await commands.pointerDown();
+  try {
+    await screen.rerender(view(steps.length));
+    expect(input.max).toBe(max);
+    expect(input.valueAsNumber / Number(max)).toBeCloseTo(0.5, 1);
+    await userEvent.hover(slider, { position: { x: 2, y: height / 2 } });
+    expect(input.valueAsNumber).toBe(0);
+    expect(onSeek).not.toHaveBeenCalled();
+  } finally {
+    await commands.pointerUp();
+  }
+  expect(onSeek).toHaveBeenCalledExactlyOnceWith("history-user-item");
+  expect(Number(input.max)).toBeGreaterThan(Number(max));
 });
