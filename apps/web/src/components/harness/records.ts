@@ -8,8 +8,10 @@ import {
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useThreadHistory, useThreadOutline, useTimelineVisibleTurnItems } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
+import { useTurnRecords } from "./studioData";
 import { indexTrajectory } from "./trajectory";
-import { stepCounts, usageStats } from "./usage";
+import { turnSeries } from "./turnStats";
+import { measureTurns, stepCounts, sumUsage } from "./usage";
 
 const threadRecords = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "r3code:thread-records",
@@ -65,8 +67,13 @@ export function useThreadRecords(thread: ScopedThreadRef, detailsOpen: boolean) 
     runs,
     attempts,
   });
+  const speeds = useTurnRecords(
+    thread,
+    turns.some((turn) => turn.startedAt && !turn.completedAt),
+  );
   return {
     rows,
+    speeds,
     history,
     index,
     windowed,
@@ -81,18 +88,20 @@ export function useThreadRecords(thread: ScopedThreadRef, detailsOpen: boolean) 
 
 /** Thread-wide usage, speed and step counts. `partial` values are lower bounds. */
 export function useThreadStats(thread: ScopedThreadRef, detailsOpen: boolean) {
-  const { rows, history, index, windowed, full, nodes, runs, turns } = useThreadRecords(
-    thread,
-    detailsOpen,
-  );
+  const { rows, speeds, history, index, windowed, full, nodes, runs, attempts, turns } =
+    useThreadRecords(thread, detailsOpen);
   const rolledBack = new Set<string>(
     runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
   );
   const started = runs.filter((run) => run.startedAt && run.status !== "rolled_back").length;
-  const usage = usageStats(turns, rows, nodes, history.hasMoreHistory);
+  const measured = measureTurns(turns, rows, nodes, history.hasMoreHistory, speeds);
+  const usage = sumUsage(measured);
   return {
     index,
     usage,
+    /** Each user turn with its provider and model. Built when asked: the bar needs only totals. */
+    series: () => turnSeries(measured, runs, attempts, rows),
+    recorded: speeds !== null,
     ...stepCounts(index.entries, nodes, thread.threadId, rolledBack),
     turns: full ? Math.max(index.turns, started) : index.turns,
     partialTurns: windowed && !full,

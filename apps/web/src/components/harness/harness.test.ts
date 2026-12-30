@@ -11,7 +11,8 @@ import { makeStreamingWorkTimelineFixture } from "../../test-fixtures";
 import { indexTrajectory, describeItem, matches } from "./trajectory";
 import { contextTimeline } from "./contextModel";
 import { estimateTokens, tokenDetails } from "./metrics";
-import { measureTurns, stepCounts, usageStats } from "./usage";
+import { resolveOrigin } from "./studioData";
+import { measureTurns, stepCounts, sumUsage, usageStats } from "./usage";
 
 it("indexes visible calls once and keeps run boundaries and failures", () => {
   const fixture = makeStreamingWorkTimelineFixture("reasoning");
@@ -98,6 +99,43 @@ it("estimates output from text for a harness that reports no usage", () => {
     output: 30,
     latestSpeed: 1,
   });
+});
+
+it("takes the harness's own counts when T3 has none or missed some", () => {
+  const reply = turnRow({ type: "assistant_message", text: "a".repeat(120) });
+  const record = {
+    calls: 4,
+    input: 9000,
+    cached: 6000,
+    output: 6000,
+    streamed: 6000,
+    streaming: 5,
+    waits: 4,
+    waited: 6,
+  };
+  const measure = (usage: object, own = record) =>
+    sumUsage(measureTurns([providerTurn(usage)], [reply], null, false, { turn: own }));
+  expect(measure({ usageStatus: "unavailable" })).toMatchObject({
+    estimated: false,
+    input: 9000,
+    output: 6000,
+    latestSpeed: 200,
+    latestWriting: 1200,
+    averageWait: 1500,
+    callOutput: 1500,
+  });
+  const reported = { usageStatus: "complete", inputTokens: 9500, outputTokens: 6600 };
+  expect(measure(reported)).toMatchObject({ input: 9500, output: 6600, averageWriting: 1200 });
+  // A few tokens in one packet are no measure of speed.
+  const short = { ...record, output: 40, streamed: 40, streaming: 0.01 };
+  expect(measure(reported, short).averageWriting).toBeNull();
+});
+
+it("looks for Studio next to the server until an address is saved", () => {
+  const server = "https://mac.example.ts.net:8452/";
+  expect(resolveOrigin("auto", server)).toBe("https://mac.example.ts.net:8454");
+  expect(resolveOrigin("auto", "https://relay.example.com/")).toBe("");
+  expect(resolveOrigin("", server)).toBe("");
 });
 
 it("adds only rows newer than the fetched nodes to the step count", () => {

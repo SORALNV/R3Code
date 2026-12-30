@@ -13,6 +13,8 @@ import time
 import urllib.parse
 from contextlib import closing
 
+import speed
+
 HOME = pathlib.Path.home()
 SOURCE = HOME / ".t3/userdata"
 STATE = HOME / ".r3code-studio"
@@ -27,6 +29,8 @@ TOOLS = (
     "subagent",
 )
 WAIT = (*TOOLS, "approval_request", "user_input_request", "compaction")
+# What the R3Code app itself asks for, from its own origin.
+APP_ROUTES = ("/counts?", "/speed?")
 
 
 def source():
@@ -446,7 +450,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         if (
-            self.path.startswith("/counts?")
+            self.path.startswith(APP_ROUTES)
             and self.headers.get("Origin") == "tauri://localhost"
         ):
             self.send_header("Access-Control-Allow-Origin", "tauri://localhost")
@@ -463,7 +467,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_OPTIONS(self):
-        self.send(204 if self.path.startswith("/counts?") else 403)
+        self.send(204 if self.path.startswith(APP_ROUTES) else 403)
 
     def do_GET(self):
         # Only the official server on this host needs the T3 quota response.
@@ -499,18 +503,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     result = {**live(db), "sample": last_sample}
                 elif path.path == "/totals":
                     result = totals(db, titles(db))
-                elif path.path == "/counts":
+                elif path.path in ("/counts", "/speed"):
                     env = urllib.parse.parse_qs(path.query).get("env", [""])[0]
                     if env != (
                         SOURCE / "environment-id"
                     ).read_text().strip() or arg not in titles(db):
                         return self.send(404)
-                    with closing(archive()) as out:
-                        result = dict(
-                            out.execute(
-                                "select id,tokens from outputs where tid=?", (arg,)
+                    if path.path == "/speed":
+                        result = speed.measure(db, arg)
+                    else:
+                        with closing(archive()) as out:
+                            result = dict(
+                                out.execute(
+                                    "select id,tokens from outputs where tid=?", (arg,)
+                                )
                             )
-                        )
                 elif path.path == "/history":
                     result = history(db, arg)
                 elif path.path == "/search" and 1 <= len(arg) <= 128:

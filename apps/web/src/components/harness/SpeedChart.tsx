@@ -14,6 +14,7 @@ import {
   smoothValues,
 } from "./speedCurve";
 import type { TurnPoint } from "./turnStats";
+import { sumUsage } from "./usage";
 import { tickLabels, useZoom, ZoomButtons } from "./zoom";
 
 // The plot is drawn in these units and stretched to fit, so it needs no measuring.
@@ -21,14 +22,20 @@ const WIDTH = 1000;
 const HEIGHT = 100;
 const NON_SCALING = { vectorEffect: "non-scaling-stroke" } as const;
 
-function buildChart(turns: readonly TurnPoint[]) {
-  const timed = turns.filter((turn) => turn.usage.averageSpeed !== null);
+/** Only while the model writes, or with the waits for it. */
+export type SpeedKind = "writing" | "total";
+
+export const speedOf = ({ usage }: Pick<TurnPoint, "usage">, kind: SpeedKind) =>
+  kind === "writing" ? usage.averageWriting : usage.averageSpeed;
+
+function buildChart(turns: readonly TurnPoint[], kind: SpeedKind) {
+  const timed = turns.filter((turn) => speedOf(turn, kind) !== null);
   if (timed.length < 2) return null;
   const first = timed[0]!.number;
   const span = Math.max(1, timed.at(-1)!.number - first);
   const raw = timed.map((turn) => ({
     x: ((turn.number - first) / span) * WIDTH,
-    y: turn.usage.averageSpeed!,
+    y: speedOf(turn, kind)!,
   }));
   const sources = timed.map((turn) => turn.source);
   const positions = raw.map((point) => point.x / WIDTH);
@@ -39,7 +46,7 @@ function buildChart(turns: readonly TurnPoint[]) {
   // Speeds of different models are never blended into one another.
   const trend = segments.flatMap(({ from, to }) =>
     smoothValues(
-      timed.slice(from, to + 1).map((turn) => ({ x: turn.number, y: turn.usage.averageSpeed! })),
+      timed.slice(from, to + 1).map((turn) => ({ x: turn.number, y: speedOf(turn, kind)! })),
       smoothingSigma(timed.length),
     ),
   );
@@ -57,12 +64,7 @@ function buildChart(turns: readonly TurnPoint[]) {
   const up = (value: number) => HEIGHT - (Math.min(value, top) / top) * HEIGHT;
   const trendPoints = raw.map((point, i) => ({ x: point.x, y: up(trend[i]!) }));
   const curve = monotonePath(trendPoints);
-  const total = timed.reduce((sum, turn) => sum + turn.usage.output, 0);
-  const seconds = timed.reduce(
-    (sum, turn) => sum + turn.usage.output / turn.usage.averageSpeed!,
-    0,
-  );
-  const average = seconds ? total / seconds : null;
+  const average = speedOf({ usage: sumUsage(timed.flatMap((turn) => turn.measured)) }, kind);
   return {
     timed,
     top,
@@ -82,10 +84,12 @@ function buildChart(turns: readonly TurnPoint[]) {
 /** Output speed turn by turn: a smooth trend over the faint speed of each turn. */
 export function SpeedChart({
   turns,
+  kind,
   info,
   open,
 }: {
   turns: readonly TurnPoint[];
+  kind: SpeedKind;
   info: SourceInfo;
   open: (turn: TurnPoint) => void;
 }) {
@@ -94,7 +98,7 @@ export function SpeedChart({
   const [hovered, setHovered] = useState<string | null>(null);
 
   const { view, track, zoomBy, showAll } = useZoom({ count: 1, step: 0, startAtEnd: true });
-  const chart = buildChart(turns);
+  const chart = buildChart(turns, kind);
 
   if (!chart) return null;
   // A live update can drop the turn under the pointer; fall back to the last point.
@@ -114,7 +118,12 @@ export function SpeedChart({
       <p className="flex min-h-8 flex-wrap items-center gap-x-2 text-muted-foreground">
         <span>{gt`Turn ${turn.number}`}</span>
         <SourceName source={turn.source} info={info} className="text-foreground" />
-        <span>{rate(turn.usage.averageSpeed)}</span>
+        {turn.usage.averageWriting !== null && (
+          <span>{gt`Output speed` + " " + rate(turn.usage.averageWriting)}</span>
+        )}
+        <span>
+          {gt`Including waits` + " " + rate(turn.usage.averageSpeed, turn.usage.estimated)}
+        </span>
         <span>{gt`Trend` + " " + rate(chart.trend[index]!)}</span>
       </p>
       <div className="flex justify-end">
@@ -235,6 +244,12 @@ export function SpeedChart({
                     at > 0 &&
                       (at === chart.timed.length - 1 ? "-translate-x-full" : "-translate-x-1/2"),
                     className,
+                    // Turns without a speed can push the middle label into the one at an end.
+                    !className &&
+                      at > 0 &&
+                      at < chart.timed.length - 1 &&
+                      Math.abs(chart.positions[at]! - 0.5) > 0.25 &&
+                      "hidden @min-[62.5rem]:inline",
                   )}
                   style={{ left: chart.positions[at]! * 100 + "%" }}
                 >

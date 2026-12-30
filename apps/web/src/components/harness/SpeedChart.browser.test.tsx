@@ -36,7 +36,7 @@ it("keeps the last speed point when the turn list shrinks under the pointer", as
   const open = () => {};
   await using screen = await render(
     <div className="w-128">
-      <SpeedChart turns={turns} info={info} open={open} />
+      <SpeedChart turns={turns} kind="total" info={info} open={open} />
     </div>,
     { router: false },
   );
@@ -48,9 +48,9 @@ it("keeps the last speed point when the turn list shrinks under the pointer", as
   await expect.element(page.getByText("Turn 3").first()).toBeVisible();
   await screen.rerender(
     <div className="w-128">
-      <SpeedChart turns={turns.slice(0, 2)} info={info} open={open} />
+      <SpeedChart turns={turns.slice(0, 2)} kind="total" info={info} open={open} />
     </div>,
   );
   await expect.element(page.getByText("Turn 2").first()).toBeVisible();
-  await expect.element(page.getByText("Trend ≈20 tok/s", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Trend 20 tok/s", { exact: true })).toBeVisible();
 });

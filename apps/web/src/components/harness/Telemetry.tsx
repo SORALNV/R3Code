@@ -12,6 +12,7 @@ import {
   GaugeIcon,
   MessagesSquareIcon,
   WrenchIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useThreadOutline } from "~/state/entities";
 import { Button } from "../ui/button";
@@ -20,7 +21,9 @@ import { useContextData } from "./contextData";
 import { PARTS } from "./contextModel";
 import { partColor, usePartLabels } from "./ContextView";
 import { tokenDetails } from "./metrics";
+import { rate } from "./parts";
 import { useThreadStats } from "./records";
+import { SpeedDetails } from "./SpeedDetails";
 import { missingValue } from "./trajectory";
 
 type Props = { thread: ScopedThreadRef; context: ContextWindowSnapshot | null };
@@ -38,9 +41,6 @@ const compact = (value: number | null | undefined) =>
 type Stats = ReturnType<typeof useThreadStats>;
 
 const tokens = (value: number | null) => (value == null ? missingValue : count(value) + " tok");
-const speed = (value: number | null) =>
-  value == null ? missingValue : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
-
 function Rows({ rows }: { rows: ReadonlyArray<readonly [string, string]> }) {
   return (
     <dl className="space-y-1.5">
@@ -62,7 +62,7 @@ function Usage({ stats }: { stats: Stats }) {
     usage.estimated &&
       gt`Turns without reported usage add an output estimate from text. Their input is not counted.`,
     usage.subagents && gt`Subagent tokens are not included.`,
-    gt`A running turn is added when it finishes. Speed leaves out tool and approval time.`,
+    gt`A running turn is added when it finishes.`,
   ].filter((note) => note !== false);
   return (
     <div className="space-y-2.5 text-xs tabular-nums">
@@ -92,8 +92,6 @@ function Usage({ stats }: { stats: Stats }) {
       <div className="border-t border-border pt-2.5">
         <Rows
           rows={[
-            [gt`Speed, latest turn`, speed(usage.latestSpeed)],
-            [gt`Speed, average`, speed(usage.averageSpeed)],
             [gt`Steps`, count(stats.steps) + (partialSteps ? "+" : "")],
             [gt`Tool calls`, count(stats.tools) + (partialSteps ? "+" : "")],
           ]}
@@ -196,22 +194,24 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
 export function Telemetry({
   thread,
   context,
-  onOpenWarnings,
+  onOpenStats,
   onToggleTrajectory,
   onOpenContext,
 }: Props & {
-  onOpenWarnings?: () => void;
+  onOpenStats: () => void;
   onToggleTrajectory: () => void;
   onOpenContext: () => void;
 }) {
   const gt = useGT();
   const [usageOpen, setUsageOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
-  const stats = useThreadStats(thread, usageOpen);
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const stats = useThreadStats(thread, usageOpen || speedOpen);
   const { usage } = stats;
   const spent = usage.total ?? (usage.output || null);
   // Without any reported input the number is only the estimated output.
   const outputOnly = usage.total === null;
+  const speed = usage.latestWriting ?? usage.latestSpeed;
   const percent = context?.usedPercentage;
   return (
     <div className="flex h-7 items-center gap-3 overflow-x-auto px-1 font-mono text-2xs whitespace-nowrap text-muted-foreground tabular-nums [scrollbar-width:none]">
@@ -257,9 +257,30 @@ export function Telemetry({
           <Usage stats={stats} />
         </PopoverPopup>
       </Popover>
-      {usage.latestSpeed === null ? null : <span>{speed(usage.latestSpeed)}</span>}
+      {speed !== null && (
+        <Popover open={speedOpen} onOpenChange={setSpeedOpen}>
+          <PopoverTrigger>
+            <span className="flex h-full items-center gap-1.5 hover:text-foreground">
+              <ZapIcon className="size-3" />
+              {usage.latestWriting === null
+                ? gt`${rate(speed, usage.estimated)} incl. waits`
+                : rate(speed)}
+            </span>
+          </PopoverTrigger>
+          <PopoverPopup side="top" align="start" width="lg">
+            <SpeedDetails
+              thread={thread}
+              stats={stats}
+              onOpenStats={() => {
+                setSpeedOpen(false);
+                onOpenStats();
+              }}
+            />
+          </PopoverPopup>
+        </Popover>
+      )}
       <div className="ml-auto flex h-full items-center gap-3">
-        {onOpenWarnings && <WarningButton thread={thread} onClick={onOpenWarnings} />}
+        <WarningButton thread={thread} onClick={onOpenStats} />
         {(
           [
             [MessagesSquareIcon, stats.turns, stats.partialTurns, gt`turns`],

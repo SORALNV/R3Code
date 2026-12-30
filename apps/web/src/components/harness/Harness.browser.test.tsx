@@ -53,6 +53,7 @@ it("switches from telemetry to lanes, inspects a tool and searches its result", 
           thread={thread}
           context={context}
           onOpenContext={() => setView("context")}
+          onOpenStats={() => setView("stats")}
           onToggleTrajectory={() =>
             setView((value) => (value === "trajectory" ? "chat" : "trajectory"))
           }

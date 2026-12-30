@@ -13,6 +13,7 @@ import {
   type Terms,
   type TurnSample,
 } from "./analyticsModel";
+import { fetchTurnRecords } from "./studioData";
 
 // Not persisted, and released soon after use: only the derived numbers and word counts are kept.
 const analyticsRecords = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
@@ -61,6 +62,7 @@ export function useThreadAnalysis() {
       { signal },
     );
     if (records._tag !== "Success" || signal.aborted) return null;
+    const speeds = fetchTurnRecords({ environmentId, threadId: target.threadId }, signal);
     const window = await run(
       { environmentId, input: { ...input, fields: ["turnItems"] } },
       { signal },
@@ -69,7 +71,7 @@ export function useThreadAnalysis() {
     const items = window.value.turnItems.filter((item) => item.threadId === target.threadId);
     return {
       updatedAt: target.updatedAt,
-      samples: turnSamples(target, records.value, items),
+      samples: turnSamples(target, records.value, items, await speeds),
       terms: termsOf(threadText(target.title, items)),
       signature: actionSignature(
         items.map((item) =>

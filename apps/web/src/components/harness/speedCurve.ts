@@ -111,7 +111,7 @@ export function niceCeiling(value: number) {
   if (!(value > 0)) return 1;
   const power = 10 ** Math.floor(Math.log10(value));
   const unit = value / power;
-  return power * ([1, 2, 2.5, 5, 10].find((step) => unit <= step + 1e-9) ?? 10);
+  return power * ([1, 1.5, 2, 2.5, 3, 4, 5, 10].find((step) => unit <= step + 1e-9) ?? 10);
 }
 
 /** The value `fraction` of the way up the sorted values. */

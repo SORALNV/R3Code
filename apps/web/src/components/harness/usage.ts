@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { estimateTokens } from "./metrics";
+import type { TurnRecord, TurnRecords } from "./studioData";
 import { stringify, type Entry } from "./trajectory";
 
 // Time a turn spends in these is waiting, not generating.
@@ -104,6 +105,25 @@ function reportedUsage(turn: ProviderTurn) {
   return usage && !usage.localCommand && usage.usageStatus !== "unavailable" ? usage : null;
 }
 
+type Usage = Pick<
+  NonNullable<ProviderTurn["turnTokenUsage"]>,
+  "inputTokens" | "cachedInputTokens" | "outputTokens"
+>;
+
+/**
+ * A finished turn's token counts: the ones T3 has, or the harness's own when they are higher.
+ * A reply missing from either only makes it too low.
+ */
+function finalUsage(turn: ProviderTurn, record: TurnRecord | undefined): Usage | null {
+  const usage = reportedUsage(turn);
+  if (!record || !turn.completedAt || record.output <= (usage?.outputTokens ?? 0)) return usage;
+  return {
+    inputTokens: record.input,
+    cachedInputTokens: record.cached,
+    outputTokens: record.output,
+  };
+}
+
 function waitKind(type: Item["type"] | Node["kind"]) {
   if (type === "approval_request" || type === "user_input_request") return "user";
   return type === "compaction" ? "compaction" : "tools";
@@ -118,6 +138,7 @@ export function measureTurns(
   rows: readonly Row[],
   nodes: readonly Node[] | null,
   truncated = false,
+  records: TurnRecords | null = null,
 ) {
   const items = new Map<string, Item[]>();
   const waits = new Map<string, Waits>();
@@ -144,7 +165,8 @@ export function measureTurns(
   // Older history cut off mid-turn leaves the first loaded turn missing tool timings.
   const cutTurn = truncated ? rows[0]?.item.providerTurnId : undefined;
   return turns.map((turn) => {
-    const usage = reportedUsage(turn);
+    const record = records?.[turn.id];
+    const usage = finalUsage(turn, record);
     const loaded = items.get(turn.id) ?? [];
     // Loaded rows hold all of a turn's work unless history cuts into it or folds it away.
     const complete =
@@ -167,6 +189,8 @@ export function measureTurns(
     return {
       turn,
       usage,
+      /** What the harness's own files say, when Studio can read them. */
+      record,
       output,
       estimated: estimate && output > 0,
       /** An estimate from partly loaded text, so `output` is a lower bound. */
@@ -182,6 +206,12 @@ export function measureTurns(
 
 export type MeasuredTurn = ReturnType<typeof measureTurns>[number];
 
+// A handful of tokens in one packet says nothing about how fast a model writes.
+const MIN_STREAMED = 100;
+
+const writingSpeed = ({ streamed, streaming }: Pick<TurnRecord, "streamed" | "streaming">) =>
+  streamed >= MIN_STREAMED && streaming > 0 ? streamed / streaming : null;
+
 /** Sums measured turns; the same figures describe a thread, a model or one turn. */
 export function sumUsage(turns: readonly MeasuredTurn[]) {
   let estimated = false;
@@ -193,22 +223,36 @@ export function sumUsage(turns: readonly MeasuredTurn[]) {
   let rateTokens = 0;
   let rateSeconds = 0;
   let latest: number | null = null;
+  let latestWriting: number | null = null;
+  const calls = { calls: 0, output: 0, streamed: 0, streaming: 0, waits: 0, waited: 0 };
   let latestStart = -Infinity;
   for (const measured of turns) {
-    const { turn, usage, seconds } = measured;
+    const { turn, usage, seconds, record } = measured;
     if (usage?.inputTokens !== undefined) input = (input ?? 0) + usage.inputTokens;
     if (usage?.cachedInputTokens !== undefined) cached = (cached ?? 0) + usage.cachedInputTokens;
     if (turn.turnTokenUsage?.hasSubagents) subagents = true;
     if (measured.estimated) estimated = true;
     if (measured.incomplete) incomplete = true;
     output += measured.output;
-    if (seconds === null) continue;
-    rateTokens += measured.output;
-    rateSeconds += seconds;
-    const start = span(turn)![0];
+    if (record) {
+      calls.calls += record.calls;
+      calls.output += record.output;
+      calls.streamed += record.streamed;
+      calls.streaming += record.streaming;
+      calls.waits += record.waits;
+      calls.waited += record.waited;
+    }
+    if (seconds !== null) {
+      rateTokens += measured.output;
+      rateSeconds += seconds;
+    }
+    const writing = record ? writingSpeed(record) : null;
+    if (!turn.startedAt || (seconds === null && writing === null)) continue;
+    const start = DateTime.toEpochMillis(turn.startedAt);
     if (start >= latestStart) {
       latestStart = start;
-      latest = measured.output / seconds;
+      latest = seconds === null ? null : measured.output / seconds;
+      latestWriting = writing;
     }
   }
   return {
@@ -222,10 +266,21 @@ export function sumUsage(turns: readonly MeasuredTurn[]) {
     output,
     total: input === null ? null : input + output,
     subagents,
+    /** Output over all generating time, so waits for the model count too. */
     latestSpeed: latest,
     averageSpeed: rateSeconds ? rateTokens / rateSeconds : null,
+    /** Output over only the time it was being written. Null when the harness does not say. */
+    latestWriting,
+    averageWriting: writingSpeed(calls),
+    /** Model calls the harness recorded, 0 when there is no record. */
+    calls: calls.calls,
+    callOutput: calls.calls ? calls.output / calls.calls : null,
+    /** Milliseconds from sending a call to its first output. */
+    averageWait: calls.waits ? (calls.waited / calls.waits) * 1000 : null,
   };
 }
+
+export type ThreadUsage = ReturnType<typeof sumUsage>;
 
 /** Totals and output speed over a thread's provider turns. */
 export function usageStats(

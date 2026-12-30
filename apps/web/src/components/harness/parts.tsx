@@ -1,3 +1,5 @@
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { useMessages } from "gt-react";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { missingValue } from "./trajectory";
@@ -9,10 +11,19 @@ export const compact = (value: number) =>
       ? Number((value / 1000).toFixed(1)) + "k"
       : Number((value / 1_000_000).toFixed(1)) + "M";
 
-export const rate = (value: number | null | undefined) =>
+/** `estimated` marks a speed whose tokens were guessed from text. */
+export const rate = (value: number | null | undefined, estimated = false) =>
   value === null || value === undefined || !Number.isFinite(value)
     ? missingValue
-    : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
+    : (estimated ? "≈" : "") +
+      value.toLocaleString(undefined, { maximumFractionDigits: value < 10 ? 1 : 0 }) +
+      " tok/s";
+
+/** Formats an average wait, which may be a fraction of a second. */
+export function useWait() {
+  const m = useMessages();
+  return (ms: number | null) => (ms === null ? missingValue : formatDuration(ms, m));
+}
 
 export function Section({
   title,

@@ -5,9 +5,11 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { compact, DataTable, height, markAbove, rate, Section, Tiles } from "./parts";
-import { SpeedChart } from "./SpeedChart";
+import { compact, DataTable, height, markAbove, rate, Section, Tiles, useWait } from "./parts";
+import { SpeedChart, speedOf, type SpeedKind } from "./SpeedChart";
+import { SpeedNote } from "./SpeedDetails";
 import { useThreadRecords } from "./records";
 import { COLUMN_GAP, columnSize, columnTrack, useZoom, ZoomBar, ZoomButtons } from "./zoom";
 import { modelStats, timeTotals, toolStats, turnSeries, type TurnPoint } from "./turnStats";
@@ -96,7 +98,10 @@ function TurnChart({
     startAtEnd: true,
   });
   const maxDuration = Math.max(0, ...turns.map((turn) => turn.durationMs ?? 0));
-  const maxSpeed = Math.max(0, ...turns.map((turn) => turn.usage.averageSpeed ?? 0));
+  const maxSpeed = Math.max(
+    0,
+    ...turns.map(({ usage }) => Math.max(usage.averageWriting ?? 0, usage.averageSpeed ?? 0)),
+  );
   const maxContext = Math.max(0, ...turns.map((turn) => turn.context ?? 0));
   const labelEvery = turns.length > 400 ? 100 : turns.length > 60 ? 20 : turns.length > 24 ? 5 : 1;
   const figures = (turn: TurnPoint) =>
@@ -108,7 +113,10 @@ function TurnChart({
         return time ? [format.phase[phase] + " " + format.duration(time)] : [];
       }),
       format.output(turn) + " tok",
-      rate(turn.usage.averageSpeed),
+      ...(turn.usage.averageWriting === null
+        ? []
+        : [gt`Output speed` + " " + rate(turn.usage.averageWriting)]),
+      gt`Including waits` + " " + rate(turn.usage.averageSpeed, turn.usage.estimated),
       gt`Context` + " " + (turn.context === null ? missingValue : compact(turn.context)),
     ].join(" · ");
   const describe = (turn: TurnPoint) => info(turn.source).label + " · " + figures(turn);
@@ -188,9 +196,16 @@ function TurnChart({
                       />
                     )}
                   </span>
-                  <span className="flex h-14 flex-col justify-end border-b border-border">
+                  <span className="relative h-14 border-b border-border">
                     <span
-                      className={cn("rounded-t", PHASE_COLOR.generating)}
+                      className="absolute inset-x-0 bottom-0 rounded-t bg-chart-model/35"
+                      style={height(turn.usage.averageWriting ?? 0, maxSpeed)}
+                    />
+                    <span
+                      className={cn(
+                        "absolute inset-x-0 bottom-0 rounded-t",
+                        PHASE_COLOR.generating,
+                      )}
                       style={height(turn.usage.averageSpeed ?? 0, maxSpeed)}
                     />
                   </span>
@@ -226,6 +241,19 @@ function TurnChart({
         </div>
       </div>
       <SourceKey segments={segments} info={info} />
+      {turns.some((turn) => turn.usage.averageWriting !== null) && (
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted-foreground">
+          <span>{gt`Speed`}</span>
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className="size-2 rounded-sm bg-chart-model/35" />
+            {gt`Output speed`}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2 rounded-sm", PHASE_COLOR.generating)} />
+            {gt`Including waits`}
+          </span>
+        </p>
+      )}
       {hasCompaction && (
         <p className="flex items-center gap-2 text-2xs text-muted-foreground">
           <span aria-hidden className={cn("h-1 w-3 rounded-full", PHASE_COLOR.compaction)} />
@@ -248,14 +276,20 @@ export function Stats({
   const gt = useGT();
   const format = useFormats();
   const [table, setTable] = useState(false);
-  const { rows, history, index, windowed, nodes, loadingNodes, runs, attempts, turns } =
+  const wait = useWait();
+  const [chosenSpeed, setChosenSpeed] = useState<SpeedKind>("writing");
+  const { rows, speeds, history, index, windowed, nodes, loadingNodes, runs, attempts, turns } =
     useThreadRecords(thread, true);
-  const measured = measureTurns(turns, rows, nodes, history.hasMoreHistory);
+  const measured = measureTurns(turns, rows, nodes, history.hasMoreHistory, speeds);
   const totals = sumUsage(measured);
   const time = timeTotals(measured);
   const series = turnSeries(measured, runs, attempts, rows);
   const info = useSourceInfo(thread.environmentId);
   const tools = toolStats(index.entries, thread.threadId, series);
+  const drawable = (kind: SpeedKind) =>
+    series.filter((turn) => speedOf(turn, kind) !== null).length > 1;
+  const both = drawable("writing") && drawable("total");
+  const speedKind = both ? chosenSpeed : drawable("writing") ? "writing" : "total";
   const open = (turn: TurnPoint) => {
     if (turn.itemId) openEvent(turn.itemId);
   };
@@ -280,16 +314,49 @@ export function Stats({
           tiles={[
             [gt`Working time`, format.duration(time.durationMs || null)],
             [gt`Output`, format.output({ usage: totals }) + " tok"],
-            [gt`Speed, average`, rate(totals.averageSpeed)],
+            ...(totals.calls > 0
+              ? ([[gt`Model calls`, totals.calls.toLocaleString()]] as const)
+              : []),
             [
               gt`Cache hit`,
               totals.hitRate === null ? missingValue : Math.round(totals.hitRate) + "%",
             ],
+            ...(totals.calls > 0
+              ? ([[gt`Output speed`, rate(totals.averageWriting)]] as const)
+              : []),
+            [gt`Including waits`, rate(totals.averageSpeed, totals.estimated)],
+            ...(totals.calls > 0
+              ? ([
+                  [gt`Wait before output`, wait(totals.averageWait)],
+                  [gt`Output per call`, compact(Math.round(totals.callOutput ?? 0)) + " tok"],
+                ] as const)
+              : []),
           ]}
         />
-        {series.filter((turn) => turn.usage.averageSpeed !== null).length > 1 && (
-          <Section title={gt`Speed over time`}>
-            <SpeedChart turns={series} info={info} open={open} />
+        {drawable(speedKind) && (
+          <Section
+            title={gt`Speed over time`}
+            action={
+              both && (
+                <ToggleGroup
+                  aria-label={gt`Speed`}
+                  value={[speedKind]}
+                  onValueChange={([next]) => {
+                    if (next === "writing" || next === "total") setChosenSpeed(next);
+                  }}
+                >
+                  <Toggle value="writing">{gt`Output speed`}</Toggle>
+                  <Toggle value="total">{gt`Including waits`}</Toggle>
+                </ToggleGroup>
+              )
+            }
+          >
+            <SpeedChart turns={series} kind={speedKind} info={info} open={open} />
+            <SpeedNote
+              series={series}
+              recorded={speeds !== null}
+              environmentId={thread.environmentId}
+            />
           </Section>
         )}
         <WorkInsights thread={thread} openEvent={openEvent} partial={windowed} />
@@ -331,7 +398,9 @@ export function Stats({
                     format.phase.tools,
                     format.phase.user,
                     gt`Output`,
-                    gt`Speed`,
+                    gt`Output speed`,
+                    gt`Including waits`,
+                    gt`Wait before output`,
                     gt`Context`,
                   ]}
                   rows={series.map((turn) => ({
@@ -357,7 +426,9 @@ export function Stats({
                       format.duration(turn.time?.tools ?? null),
                       format.duration(turn.time?.user ?? null),
                       format.output(turn),
-                      rate(turn.usage.averageSpeed),
+                      rate(turn.usage.averageWriting),
+                      rate(turn.usage.averageSpeed, turn.usage.estimated),
+                      wait(turn.usage.averageWait),
                       turn.context === null ? missingValue : compact(turn.context),
                     ],
                   }))}
@@ -428,14 +499,24 @@ export function Stats({
         {series.length > 0 && (
           <Section title={gt`Models`}>
             <DataTable
-              head={[gt`Model`, gt`Turns`, gt`Output`, gt`Speed`, gt`Cache hit`]}
+              head={[
+                gt`Model`,
+                gt`Turns`,
+                gt`Output`,
+                gt`Output speed`,
+                gt`Including waits`,
+                gt`Wait before output`,
+                gt`Cache hit`,
+              ]}
               rows={modelStats(series).map((model) => ({
                 key: model.key,
                 cells: [
                   <SourceName key="name" source={model.source} info={info} className="max-w-64" />,
                   model.turns.toLocaleString(),
                   format.output(model),
-                  rate(model.usage.averageSpeed),
+                  rate(model.usage.averageWriting),
+                  rate(model.usage.averageSpeed, model.usage.estimated),
+                  wait(model.usage.averageWait),
                   model.usage.hitRate === null
                     ? missingValue
                     : Math.round(model.usage.hitRate) + "%",
@@ -445,7 +526,8 @@ export function Stats({
           </Section>
         )}
         <p className="text-2xs text-muted-foreground">
-          {gt`A running turn is added when it finishes. Speed leaves out tool and approval time.`}
+          {gt`A running turn is added when it finishes.`}{" "}
+          {gt`Output speed counts only the time a model was writing. Including waits adds the wait before each reply. Both leave out tools and approvals.`}
         </p>
       </div>
     </section>

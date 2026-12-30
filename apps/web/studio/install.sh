@@ -43,7 +43,7 @@ if not login or not s["Self"]["Online"]: sys.exit("Sign in to Tailscale first")
 path=str(root/"service.log")
 pathlib.Path(plist).write_bytes(plistlib.dumps(dict(Label=label,ProgramArguments=[sys.executable,"-B",str(root/"studio.py")],RunAtLoad=True,KeepAlive=True,StandardErrorPath=path,StandardOutPath=path)))
 PY
-cp studio.py vibe_quota.py app.js style.css index.html "$dir/"
+cp studio.py speed.py vibe_quota.py app.js style.css index.html "$dir/"
 if launchctl bootout "$scope/$label" 2>/dev/null; then sleep 2; fi
 launchctl bootstrap "$scope" "$plist" || { sleep 2; launchctl bootstrap "$scope" "$plist"; }
 for _ in {1..20}; do

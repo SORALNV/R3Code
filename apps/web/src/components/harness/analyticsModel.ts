@@ -10,6 +10,7 @@ import type {
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
 import { checkKind } from "./workAnalysis";
+import type { TurnRecords } from "./studioData";
 import { measureTurns, sumUsage } from "./usage";
 
 /** The thread a turn belongs to, as far as analytics needs it. */
@@ -76,6 +77,7 @@ export function turnSamples(
   thread: SampleThread,
   records: Pick<Projection, "runs" | "attempts" | "providerTurns" | "nodes">,
   items: readonly Item[],
+  speeds: TurnRecords | null = null,
 ): TurnSample[] {
   const ordered = items.toSorted((a, b) => a.ordinal - b.ordinal);
   const rows = ordered.map((item) => ({ item }) as unknown as Row);
@@ -95,7 +97,7 @@ export function turnSamples(
   // The window is a suffix of the thread, so only its first turn can be cut in half.
   const firstLoaded = ordered.find((item) => item.runId)?.runId;
   const cut = !ordered.some((item) => item.runId === firstLoaded && item.type === "user_message");
-  const measured = measureTurns(turns, rows, records.nodes, cut);
+  const measured = measureTurns(turns, rows, records.nodes, cut, speeds);
 
   const itemsOfRun = new Map<string, Item[]>();
   for (const item of ordered) {

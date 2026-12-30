@@ -4866,7 +4866,7 @@ export default function ChatView(props: ChatViewProps) {
                           key={routeThreadKey}
                           thread={harnessThread}
                           context={activeContextWindow}
-                          onOpenWarnings={() => changeView("stats")}
+                          onOpenStats={() => changeView("stats")}
                           onOpenContext={() => changeView("context")}
                           onToggleTrajectory={() =>
                             changeView(harnessView === "trajectory" ? "chat" : "trajectory")
