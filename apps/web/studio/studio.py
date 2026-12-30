@@ -489,7 +489,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(403)
         path = urllib.parse.urlsplit(self.path)
         arg = urllib.parse.parse_qs(path.query).get("q", [""])[0].strip()
-        if not busy.acquire(False):
+        if not busy.acquire(timeout=3):
             return self.send(429)
         try:
             with closing(source()) as db:
