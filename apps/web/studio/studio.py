@@ -392,6 +392,51 @@ def collect():
         time.sleep(5)
 
 
+quota_lock = threading.Lock()
+quota_cache = None
+quota_expiry = 0.0
+
+
+def vibe_budget():
+    global quota_cache, quota_expiry
+    with quota_lock:
+        if time.monotonic() >= quota_expiry:
+            python = HOME / ".local/share/uv/tools/mistral-vibe/bin/python"
+            quota_cache = None
+            try:
+                response = subprocess.run(
+                    [str(python), "-I", "-B", str(ROOT / "vibe_quota.py")],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    cwd=HOME,
+                    check=True,
+                    timeout=8,
+                )
+                quota_cache = json.loads(response.stdout)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+            quota_expiry = time.monotonic() + (60 if quota_cache else 20)
+        return quota_cache
+
+
+def quota_response(detail):
+    account = {"id": "mistral-vibe", "label": "Plan usage unavailable", "windows": []}
+    if detail:
+        account["label"] = detail.get("plan") or "Vibe"
+        if detail.get("payg"):
+            account["label"] += " · Pay-as-you-go enabled"
+        window = {
+            "id": "vibe-monthly",
+            "kind": "monthly",
+            "label": "Monthly",
+            "usedPercent": min(100, detail["used"]),
+        }
+        if detail.get("reset"):
+            window["resetsAt"] = detail["reset"]
+        account["windows"].append(window)
+    return {"version": 1, "accounts": [account]}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -421,6 +466,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(204 if self.path.startswith("/counts?") else 403)
 
     def do_GET(self):
+        # Only the official server on this host needs the T3 quota response.
+        if (
+            self.path == "/vibe-quota"
+            and self.headers.get("Host") == "127.0.0.1:18994"
+            and not self.headers.get("X-Forwarded-For")
+        ):
+            print("Vibe quota requested", flush=True)
+            return self.send(200, json.dumps(quota_response(vibe_budget())).encode())
         if self.headers.get_all("Tailscale-User-Login") != [self.server.login]:
             return self.send(403)
         files = {
@@ -440,7 +493,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(429)
         try:
             with closing(source()) as db:
-                if path.path == "/live":
+                if path.path == "/vibe":
+                    result = vibe_budget()
+                elif path.path == "/live":
                     result = {**live(db), "sample": last_sample}
                 elif path.path == "/totals":
                     result = totals(db, titles(db))

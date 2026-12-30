@@ -39,3 +39,21 @@ tail ~/.r3code-studio/service.log
 # 専用の Serve 設定と LaunchAgent を解除。ローカルデータは保持
 ./apps/web/studio/install.sh uninstall
 ```
+
+## Mistral Vibe の月間利用枠
+
+Mac Studio で uv 版 Mistral Vibe がログイン済みの場合、Studio は Vibe に同梱された課金情報取得機能でプラン名、月間使用率、リセット日時、従量課金の有無を照会します。Vibe の Python は `~/.local/share/uv/tools/mistral-vibe/bin/python` を使用します。認証情報を T3 や Studio にコピーしません。成功時は60秒間、取得失敗時は20秒間だけメモリにキャッシュします。
+
+公式 T3 の HTTP quota source 対応版では、Studio のインストール後に次のコマンドで **Usage → Limits** にも表示できます。
+
+```sh
+python3 apps/web/studio/vibe_source.py enable
+```
+
+この操作は `~/.t3/userdata/settings.json` の `usageLimitSources` に専用の取得先を追加します。T3 はホスト内の `http://127.0.0.1:18994/vibe-quota` を読み取ります。同じホストのプロセスもこのプラン名・利用率・リセット日時を参照できます。プラン未対応や権限不足、Vibe の内部 API 変更で取得できない場合は利用率を表示しません。従量課金による100%超過分は Studio の使用済み欄で確認してください。
+
+連携解除時や Studio のアンインストール前は次を実行します。
+
+```sh
+python3 apps/web/studio/vibe_source.py disable
+```

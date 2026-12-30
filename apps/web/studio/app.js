@@ -150,3 +150,28 @@ el("thread").onchange = el("reload").onclick = historyView;
 el("refresh").onclick = refresh;
 live();
 refresh();
+
+async function vibe() {
+  try {
+    const d = await get("/vibe");
+    if (!d) el("vibe").textContent = "プランの利用枠を取得できません";
+    else
+      table(
+        "vibe",
+        ["プラン", "残り", "使用済み", "リセット", "従量課金"],
+        [
+          [
+            d.plan,
+            num(Math.max(0, 100 - d.used)) + "%",
+            num(d.used) + "%",
+            stamp(d.reset),
+            d.payg == null ? "—" : d.payg ? "オン" : "オフ",
+          ],
+        ],
+      );
+  } catch {
+    el("vibe").textContent = "取得できません";
+  }
+  setTimeout(vibe, 60000);
+}
+vibe();
