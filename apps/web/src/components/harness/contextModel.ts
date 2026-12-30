@@ -155,6 +155,7 @@ export function contextTimeline({
   nodes,
   windowed,
   resolve,
+  archivedOutputs,
 }: {
   turns: readonly ProviderTurn[];
   /** User turn number by provider turn id. */
@@ -164,6 +165,7 @@ export function contextTimeline({
   windowed: boolean;
   /** The full item behind a trimmed one, or undefined while it loads. */
   resolve: (item: Item) => Item | undefined;
+  archivedOutputs?: ReadonlyMap<string, number> | undefined;
 }) {
   const turnOfRun = new Map<string, string>();
   const loadedNodes = new Set<string>();
@@ -271,17 +273,24 @@ export function contextTimeline({
       window.sums.user += added.user;
       window.sums.reply += added.reply;
       window.sums.call += added.call;
-      window.sums.result += added.result;
+      const archived = archivedOutputs?.get(item.id);
+      const result =
+        archived &&
+        (full.type === "command_execution" || full.type === "dynamic_tool") &&
+        (full.output == null || needsDetail(full))
+          ? Math.max(added.result, archived)
+          : added.result;
+      window.sums.result += result;
       written += added.reply + added.call;
       kept += added.reply + added.call;
-      if (added.call || added.result) {
+      if (added.call || result) {
         window.calls.push({
           itemId: item.id,
           name: describeItem(full).name || full.type,
           item: full,
           turn: number,
           call: added.call,
-          result: added.result,
+          result,
         });
       }
     }

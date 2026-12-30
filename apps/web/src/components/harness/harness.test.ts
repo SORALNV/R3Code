@@ -260,3 +260,33 @@ it("counts only identical reads within a stable sequence and flags overlapping c
   }));
   expect(efficiency(calls)).toMatchObject({ large: 40000, reread: 16000, duplicates: 24000 });
 });
+
+it("uses Studio counts for expired output without overriding available results", () => {
+  const turns = [
+    { id: "a", providerThreadId: "same", startedAt: at(0), tokenUsage: { usedTokens: 1000 } },
+  ] as unknown as OrchestrationV2ProviderTurn[];
+  const rows = [{ outputExpired: true }, { output: "abcd" }].map((item, i) => ({
+    item: {
+      type: "dynamic_tool",
+      toolName: "demo",
+      updatedAt: at(i),
+      status: "completed",
+      providerTurnId: "a",
+      id: String(i),
+      ...item,
+    },
+  })) as unknown as OrchestrationV2ProjectedTurnItem[];
+  const { points } = contextTimeline({
+    turns,
+    rows,
+    turnNumbers: new Map(),
+    nodes: null,
+    windowed: false,
+    resolve: () => undefined,
+    archivedOutputs: new Map([
+      ["0", 100],
+      ["1", 800],
+    ]),
+  });
+  expect(points[0]?.parts?.result).toBe(101);
+});

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>R3Code Studio</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script defer src="/app.js"></script>
+  <header>
+    <h1>R3Code <span>Studio</span></h1>
+    <small id="health">接続中…</small><button id="notify">通知を有効化</button>
+  </header>
+  <main>
+    <section>
+      <h2>稼働中のエージェント</h2>
+      <div id="agents"></div>
+      <h2>要確認</h2>
+      <div id="alerts"></div>
+      <p>5秒ごとに更新。失敗は直近24時間。ブラウザ通知はこのページを開いている間のみ。</p>
+    </section>
+    <section>
+      <h2>会話・ツールの横断検索</h2>
+      <form>
+        <input
+          type="search"
+          maxlength="128"
+          required
+          placeholder="本文、コマンド、ツール名、実行結果"
+        /><button>検索</button>
+      </form>
+      <div id="results"></div>
+    </section>
+    <section>
+      <h2>コンテキスト履歴</h2>
+      <select id="thread" aria-label="スレッド"></select
+      ><button id="reload">再読込</button>
+      <p>
+        使用量・上限・キャッシュは観測時の値。会話とツールは該当ターンで記録できた文字数からの推定で、現在のコンテキストに残っている量とは異なります。
+      </p>
+      <div id="history"></div>
+    </section>
+    <section>
+      <h2>使用量と効率 <button id="refresh">更新</button></h2>
+      <p id="summary"></p>
+      <p>
+        全期間の記録済みメインエージェント分。速度は出力 ÷
+        ツール・承認等の待ち時間を除いた秒数の概算。料金はローカル単価表の標準価格による参考値で、契約料金・段階料金は未反映。括弧内は集計対象ターン数。
+      </p>
+      <div id="groups"></div>
+      <h2>スレッド別</h2>
+      <div id="threads"></div>
+    </section>
+  </main>
+</html>

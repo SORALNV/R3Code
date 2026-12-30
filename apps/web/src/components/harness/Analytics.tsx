@@ -31,6 +31,7 @@ import {
   type TurnSample,
 } from "./analyticsModel";
 import { DatasetPanel } from "./DatasetPanel";
+import { Studio } from "./Studio";
 import { compact, DataTable, height, Section, Tiles } from "./parts";
 import { missingValue } from "./trajectory";
 
@@ -392,6 +393,7 @@ export function Analytics({
       style={{ marginBottom: bottom }}
     >
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-4">
+        <Studio thread={thread} />
         <Section title={gt`Filters`}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {DIMENSIONS.map((of) => (

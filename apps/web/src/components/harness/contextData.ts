@@ -8,6 +8,7 @@ import { useState } from "react";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { contextTimeline, needsDetail } from "./contextModel";
 import { useThreadRecords } from "./records";
+import { useArchivedOutputs } from "./Studio";
 import { turnNumbers } from "./turnStats";
 
 const AT_ONCE = 8;
@@ -43,7 +44,9 @@ export function useContextData(thread: ScopedThreadRef, initialLimit = STEP) {
     return details;
   });
   const details = useAtomValue(detailsAtom);
+  const archivedOutputs = useArchivedOutputs(thread);
   const timeline = contextTimeline({
+    archivedOutputs,
     turns,
     turnNumbers: turnNumbers(turns, runs, attempts, rows),
     rows,

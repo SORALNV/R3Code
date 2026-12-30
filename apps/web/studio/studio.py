@@ -1,0 +1,490 @@
+"""R3Code Studio. The T3 database is always opened in read-only mode."""
+
+import collections
+import datetime
+import http.server
+import json
+import os
+import pathlib
+import sqlite3
+import subprocess
+import threading
+import time
+import urllib.parse
+from contextlib import closing
+
+HOME = pathlib.Path.home()
+SOURCE = HOME / ".t3/userdata"
+STATE = HOME / ".r3code-studio"
+ROOT = pathlib.Path(__file__).resolve().parent
+P = "orchestration_v2_projection_"
+TOOLS = (
+    "command_execution",
+    "dynamic_tool",
+    "file_change",
+    "file_search",
+    "web_search",
+    "subagent",
+)
+WAIT = (*TOOLS, "approval_request", "user_input_request", "compaction")
+
+
+def source():
+    db = sqlite3.connect((SOURCE / "statev2.sqlite").as_uri() + "?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    db.execute("pragma query_only=on")
+    return db
+
+
+def archive():
+    db = sqlite3.connect(STATE / "counts.sqlite")
+    db.row_factory = sqlite3.Row
+    db.execute("""create table if not exists counts(
+        id text primary key, tid text, turn text, kind text, tokens integer)""")
+    db.execute("""create table if not exists samples(
+        turn text, tid text, stamp text, used integer, capacity integer, cached integer,
+        primary key(turn,stamp))""")
+    db.execute(
+        "create table if not exists outputs(id text primary key, tid text, tokens integer)"
+    )
+    db.execute("create index if not exists outputs_tid on outputs(tid)")
+    return db
+
+
+def estimate(value):
+    if value is None:
+        return 0
+    if not isinstance(value, str):
+        value = json.dumps(value, ensure_ascii=False)
+    # Roughly four ASCII characters or one CJK character per token.
+    ascii_len = len(value.encode("ascii", "ignore"))
+    return len(value) - ascii_len + (ascii_len + 3) // 4
+
+
+def capture(db, out, since):
+    names = titles(db)
+    # Revisit live and recently finished turns. A restart also backfills old turns.
+    turns = db.execute(
+        f"""select provider_turn_id,thread_id,payload_json
+        from {P}provider_turns where completed_at is null or completed_at>=?""",
+        (since,),
+    )
+    for turn, tid, raw in turns:
+        if tid not in names:
+            continue
+        usage = json.loads(raw).get("tokenUsage") or {}
+        if usage.get("usedTokens") is not None and usage.get("updatedAt"):
+            out.execute(
+                "insert or replace into samples values (?,?,?,?,?,?)",
+                (
+                    turn,
+                    tid,
+                    usage["updatedAt"],
+                    usage["usedTokens"],
+                    usage.get("maxTokens"),
+                    usage.get("cachedInputTokens"),
+                ),
+            )
+    runs = dict(
+        db.execute(f"""select a.run_id,p.provider_turn_id from {P}provider_turns p
+        join {P}run_attempts a on a.attempt_id=p.run_attempt_id
+        order by p.started_at desc""")
+    )
+    sql = f"select i.turn_item_id,i.thread_id,i.provider_turn_id,i.type,i.payload_json,i.run_id from {P}turn_items i"
+    if since:
+        sql += f" where i.run_id in (select run_id from {P}runs where completed_at is null or completed_at>=?)"
+    items = db.execute(sql, (since,) if since else ())
+    for key, tid, turn, kind, raw, run in items:
+        if tid not in names:
+            continue
+        turn = turn or runs.get(run)
+        if kind not in (*TOOLS, "user_message", "assistant_message"):
+            continue
+        item = json.loads(raw)
+        if (
+            kind in ("command_execution", "dynamic_tool")
+            and item.get("output") is not None
+        ):
+            out.execute(
+                """insert into outputs values (?,?,?) on conflict(id)
+                do update set tokens=excluded.tokens where excluded.tokens>tokens""",
+                (key, tid, estimate(item["output"])),
+            )
+        count = (
+            estimate(item.get("input"))
+            + estimate(item.get("output"))
+            + estimate(item.get("diffStr"))
+            + estimate(item.get("prompt"))
+            if kind in TOOLS
+            else estimate(item.get("text"))
+        )
+        out.execute(
+            """insert into counts values (?,?,?,?,?) on conflict(id)
+            do update set tokens=max(tokens,excluded.tokens),turn=excluded.turn where tokens<excluded.tokens or turn is not excluded.turn""",
+            (key, tid, turn, "tool" if kind in TOOLS else "chat", count),
+        )
+    # Skip the archive scan unless the thread set changed.
+    ids = json.dumps(sorted(names))
+    out.execute("create table if not exists known(ids text)")
+    known = out.execute("select ids from known").fetchone()
+    if since and known and known[0] == ids:
+        out.commit()
+        return
+    out.execute("delete from known")
+    out.execute("insert into known values (?)", (ids,))
+    for table in ("counts", "samples", "outputs"):
+        out.execute(
+            f"delete from {table} where tid not in (select value from json_each(?))",
+            (ids,),
+        )
+    out.commit()
+
+
+def titles(db):
+    return dict(
+        db.execute(f"select thread_id,title from {P}threads where deleted_at is null")
+    )
+
+
+def price(u, rate):
+    i, o, c = (u.get(k) for k in ("inputTokens", "outputTokens", "cachedInputTokens"))
+    w = u.get("cacheCreationTokens", 0)
+    if None in (i, o, c, w) or i < c + w or u.get("usageStatus") != "complete":
+        return None
+    parts = [
+        (i - c - w, "input"),
+        (o, "output"),
+        (c, "cache_read_input"),
+        (w, "cache_creation_input"),
+    ]
+    total = 0
+    for n, key in parts:
+        unit = rate.get(
+            key + ("_token_cost" if key.startswith("cache") else "_cost_per_token")
+        )
+        if n and unit is None:
+            return None
+        total += n * (unit or 0)
+    return total
+
+
+def seconds(stamp):
+    return datetime.datetime.fromisoformat(stamp).timestamp()
+
+
+def active(start, end, waits):
+    if not start or not end:
+        return 0
+    cursor, stop = seconds(start), seconds(end)
+    duration = 0
+    for a, b in sorted(waits):
+        if a >= stop:
+            break
+        duration += max(0, a - cursor)
+        cursor = max(cursor, b)
+    return duration + max(0, stop - cursor)
+
+
+def totals(db, names):
+    try:
+        rates = json.loads((SOURCE / "usage-model-rates.json").read_text())["document"]
+    except (OSError, ValueError, KeyError):
+        rates = {}
+    waits = collections.defaultdict(list)
+    for turn, a, b in db.execute(
+        f"""select provider_turn_id,
+        json_extract(payload_json,'$.startedAt'),json_extract(payload_json,'$.completedAt')
+        from {P}turn_items where type in (select value from json_each(?))""",
+        (json.dumps(WAIT),),
+    ):
+        if a and b:
+            waits[turn].append((seconds(a), seconds(b)))
+    groups = collections.defaultdict(collections.Counter)
+    threads = collections.defaultdict(collections.Counter)
+    for turn, tid, provider, model, start, end, raw in db.execute(f"""
+        select p.provider_turn_id,p.thread_id,coalesce(t.driver,a.provider),
+        json_extract(r.payload_json,'$.modelSelection.model'),p.started_at,p.completed_at,p.payload_json
+        from {P}provider_turns p left join {P}provider_threads t using(provider_thread_id)
+        left join {P}run_attempts a on a.attempt_id=p.run_attempt_id
+        left join {P}runs r on r.run_id=a.run_id"""):
+        if tid not in names:
+            continue
+        data = json.loads(raw)
+        u = data.get("turnTokenUsage") or {}
+        if u.get("localCommand"):
+            continue
+        model = data.get("model") or model
+        cost = price(u, rates.get(model, {}))
+        elapsed = active(start, end, waits[turn])
+        for row in (groups[(provider, model)], threads[tid]):
+            row["turns"] += 1
+            if u.get("usageStatus") == "unavailable":
+                continue
+            for key in ("inputTokens", "outputTokens", "cachedInputTokens"):
+                if u.get(key) is not None:
+                    row[key] += u[key]
+                    row[key + "Count"] += 1
+            if cost is not None:
+                row["usd"] += cost
+                row["priced"] += 1
+            if elapsed >= 0.25 and u.get("outputTokens") is not None:
+                row["seconds"] += elapsed
+                row["generated"] += u["outputTokens"]
+    return {
+        "groups": [[*key, row] for key, row in groups.items()],
+        "threads": [[tid, names[tid], row] for tid, row in threads.items()],
+    }
+
+
+def live(db):
+    names = titles(db)
+    agents = []
+    alarms = []
+    for (
+        tid,
+        rid,
+        provider,
+        state,
+        start,
+    ) in db.execute(f"""select thread_id,run_id,provider,status,
+        case when status='failed' then coalesce(completed_at,requested_at) else requested_at end from {P}runs where status in ('running','waiting','queued','failed')
+        order by requested_at desc"""):
+        if tid not in names:
+            continue
+        if state == "failed":
+            if time.time() - seconds(start) < 86400:
+                alarms.append([rid, names[tid], "Run failed", start])
+            continue
+        agents.append([names[tid], provider, state, start])
+        recent = db.execute(
+            f"""select status from {P}turn_items where run_id=? and type in
+            (select value from json_each(?)) order by ordinal desc limit 3""",
+            (rid, json.dumps(TOOLS)),
+        )
+        if [r[0] for r in recent] == ["failed"] * 3:
+            alarms.append([rid, names[tid], "3 consecutive tool errors", start])
+    for (
+        tid,
+        driver,
+        status,
+        start,
+    ) in db.execute(f"""select thread_id,driver,status,started_at
+        from {P}subagents where completed_at is null and status not in ('failed','completed','interrupted')"""):
+        if tid in names:
+            agents.append([names[tid], "↳ " + (driver or "Agent"), status, start])
+    for (
+        tid,
+        key,
+        kind,
+        stamp,
+    ) in db.execute(f"""select thread_id,runtime_request_id,kind,created_at
+        from {P}runtime_requests where resolved_at is null and status not in ('resolved','cancelled')"""):
+        if tid in names:
+            alarms.append([key, names[tid], kind + " pending", stamp])
+    return {"agents": agents, "alerts": alarms}
+
+
+def search(db, query):
+    names = titles(db)
+    result = []
+    needle = query.casefold()
+    for tid, kind, stamp, raw in db.execute(
+        f"""select thread_id,type,updated_at,payload_json
+        from {P}turn_items where type in (select value from json_each(?)) order by rowid desc""",
+        (json.dumps([*TOOLS, "user_message", "assistant_message"]),),
+    ):
+        if tid not in names:
+            continue
+        item = json.loads(raw)
+        text = " ".join(
+            str(item.get(k) or "")
+            for k in ("text", "toolName", "input", "output", "diffStr", "prompt")
+        )
+        pos = text.casefold().find(needle)
+        if pos >= 0:
+            result.append(
+                [
+                    names[tid],
+                    kind,
+                    stamp,
+                    text[max(0, pos - 60) : pos + len(query) + 120],
+                ]
+            )
+            if len(result) >= 50:
+                break
+    return result
+
+
+def history(db, tid):
+    if tid not in titles(db):
+        return []
+    with closing(archive()) as out:
+        return [
+            list(r)
+            for r in out.execute(
+                """with items as (
+            select turn,sum(case when kind='chat' then tokens end) chat,
+            sum(case when kind='tool' then tokens end) tool from counts where tid=? group by turn)
+            select stamp,used,capacity,cached,chat,tool from samples left join items using(turn)
+            where tid=? order by stamp desc limit 500""",
+                (tid, tid),
+            )
+        ]
+
+
+last_sample = None
+busy = threading.BoundedSemaphore(2)
+
+
+def alert_keys(alarms):
+    return {(key, state) for key, _, state, _ in alarms}
+
+
+def notify(changes):
+    # Never pass a thread title or server-provided text to AppleScript.
+    if not changes:
+        return
+    message = (
+        "承認・入力待ちがあります"
+        if any(s.endswith(" pending") for _, s in changes)
+        else "実行失敗またはツールの連続エラーがあります"
+    )
+    try:
+        subprocess.run(
+            [
+                "/usr/bin/osascript",
+                "-e",
+                f'display notification "{message}" with title "R3Code Studio"',
+            ],
+            check=True,
+            timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        print("Notification unavailable", flush=True)
+
+
+def collect():
+    global last_sample
+    previous = None
+    since = ""
+    while True:
+        now = datetime.datetime.now(datetime.UTC)
+        try:
+            with closing(source()) as db, closing(archive()) as out:
+                capture(db, out, since)
+                alerts = alert_keys(live(db)["alerts"])
+            if previous is not None:
+                notify(alerts - previous)
+            previous = alerts
+            since = (now - datetime.timedelta(seconds=10)).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+            last_sample = time.time()
+        except (
+            sqlite3.Error,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+        ) as error:
+            print("Collector error:", type(error).__name__, flush=True)
+        time.sleep(5)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, code, body=b"", mime="application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if (
+            self.path.startswith("/counts?")
+            and self.headers.get("Origin") == "tauri://localhost"
+        ):
+            self.send_header("Access-Control-Allow-Origin", "tauri://localhost")
+            self.send_header("Access-Control-Allow-Headers", "X-R3-Studio")
+            self.send_header("Access-Control-Allow-Methods", "GET")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send(204 if self.path.startswith("/counts?") else 403)
+
+    def do_GET(self):
+        if self.headers.get_all("Tailscale-User-Login") != [self.server.login]:
+            return self.send(403)
+        files = {
+            "/": ("index.html", "text/html"),
+            "/app.js": ("app.js", "text/javascript"),
+            "/style.css": ("style.css", "text/css"),
+        }
+        route = self.path.partition("?")[0]
+        if route in files:
+            name, mime = files[route]
+            return self.send(200, (ROOT / name).read_bytes(), mime)
+        if self.headers.get("X-R3-Studio") != "1":
+            return self.send(403)
+        path = urllib.parse.urlsplit(self.path)
+        arg = urllib.parse.parse_qs(path.query).get("q", [""])[0].strip()
+        if not busy.acquire(False):
+            return self.send(429)
+        try:
+            with closing(source()) as db:
+                if path.path == "/live":
+                    result = {**live(db), "sample": last_sample}
+                elif path.path == "/totals":
+                    result = totals(db, titles(db))
+                elif path.path == "/counts":
+                    env = urllib.parse.parse_qs(path.query).get("env", [""])[0]
+                    if env != (
+                        SOURCE / "environment-id"
+                    ).read_text().strip() or arg not in titles(db):
+                        return self.send(404)
+                    with closing(archive()) as out:
+                        result = dict(
+                            out.execute(
+                                "select id,tokens from outputs where tid=?", (arg,)
+                            )
+                        )
+                elif path.path == "/history":
+                    result = history(db, arg)
+                elif path.path == "/search" and 1 <= len(arg) <= 128:
+                    result = search(db, arg)
+                else:
+                    return self.send(400)
+            body = json.dumps(result).encode()
+        except (
+            sqlite3.Error,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+        ) as error:
+            print("Request error:", type(error).__name__, flush=True)
+            return self.send(503)
+        finally:
+            busy.release()
+        self.send(200, body)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    address = ("127.0.0.1", 18994)
+    login = (STATE / "login").read_text().strip()
+    if not login:
+        raise SystemExit("Missing Tailscale identity")
+    with http.server.ThreadingHTTPServer(address, Handler) as server:
+        server.login = login
+        threading.Thread(target=collect, daemon=True).start()
+        server.serve_forever()
