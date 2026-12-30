@@ -9,8 +9,10 @@ export const compact = (value: number) =>
       ? Number((value / 1000).toFixed(1)) + "k"
       : Number((value / 1_000_000).toFixed(1)) + "M";
 
-export const rate = (value: number | null) =>
-  value === null ? missingValue : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
+export const rate = (value: number | null | undefined) =>
+  value === null || value === undefined || !Number.isFinite(value)
+    ? missingValue
+    : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
 
 export function Section({
   title,

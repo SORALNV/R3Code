@@ -91,19 +91,22 @@ export function SpeedChart({
 }) {
   const gt = useGT();
   const gradient = useId();
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
 
   const { view, track, zoomBy, showAll } = useZoom({ count: 1, step: 0, startAtEnd: true });
   const chart = buildChart(turns);
 
   if (!chart) return null;
-  const index = hovered ?? chart.timed.length - 1;
+  // A live update can drop the turn under the pointer; fall back to the last point.
+  const hoveredIndex = hovered === null ? -1 : chart.timed.findIndex((turn) => turn.id === hovered);
+  const index = hoveredIndex === -1 ? chart.timed.length - 1 : hoveredIndex;
   const turn = chart.timed[index]!;
   const x = chart.positions[index]! * 100;
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     if (!box.width) return;
-    setHovered(nearestIndex(chart.positions, (event.clientX - box.left) / box.width));
+    const nearest = nearestIndex(chart.positions, (event.clientX - box.left) / box.width);
+    setHovered(chart.timed[nearest]!.id);
   };
 
   return (
