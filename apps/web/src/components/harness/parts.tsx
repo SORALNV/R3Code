@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
+import { missingValue } from "./trajectory";
 
 export const compact = (value: number) =>
   value < 1000
@@ -7,6 +8,9 @@ export const compact = (value: number) =>
     : value < 1_000_000
       ? Number((value / 1000).toFixed(1)) + "k"
       : Number((value / 1_000_000).toFixed(1)) + "M";
+
+export const rate = (value: number | null) =>
+  value === null ? missingValue : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
 
 export function Section({
   title,

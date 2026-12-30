@@ -26,6 +26,7 @@ import { Button } from "../ui/button";
 import { activeQueries, useAgentTree } from "./agentsData";
 import { agentSpan, isAgentActive, parallelStats, type AgentRow } from "./agentsModel";
 import { compact, Tiles } from "./parts";
+import { SourceName, useSourceInfo } from "./sources";
 import { usageStats } from "./usage";
 import { useZoom, ZoomButtons } from "./zoom";
 
@@ -219,6 +220,7 @@ function Agent({
     agent.title?.trim() || agent.prompt.trim().split("\n", 1)[0] || gt`Agent`,
   );
   const model = agent.executedModel ?? agent.model ?? agent.modelSelection?.model;
+  const info = useSourceInfo(row.thread.environmentId);
   const color =
     status === "failed"
       ? "bg-destructive"
@@ -244,14 +246,14 @@ function Agent({
           {title}
         </span>
         <span className="max-w-[40%] truncate text-muted-foreground">
-          {[
-            agent.remoteChild?.label,
-            // A task delegated to another environment records only a placeholder driver.
-            agent.remoteChild ? undefined : agent.driver,
-            model,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          {/* A task delegated to another environment records only a placeholder driver. */}
+          {agent.remoteChild ? (
+            [agent.remoteChild.label, model].filter(Boolean).join(" · ")
+          ) : model ? (
+            <SourceName source={{ instanceId: agent.providerInstanceId, model }} info={info} />
+          ) : (
+            agent.driver
+          )}
         </span>
         <span className="shrink-0 text-muted-foreground">{statusLabel(status)}</span>
         <span className="shrink-0 tabular-nums">

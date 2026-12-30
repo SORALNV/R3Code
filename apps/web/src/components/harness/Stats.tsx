@@ -6,10 +6,13 @@ import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { compact, DataTable, height, markAbove, Section, Tiles } from "./parts";
+import { compact, DataTable, height, markAbove, rate, Section, Tiles } from "./parts";
+import { SpeedChart } from "./SpeedChart";
 import { useThreadRecords } from "./records";
 import { COLUMN_GAP, columnSize, columnTrack, useZoom, ZoomBar, ZoomButtons } from "./zoom";
 import { modelStats, timeTotals, toolStats, turnSeries, type TurnPoint } from "./turnStats";
+import { evenEdges, sourceSegments } from "./sourceModel";
+import { SourceKey, SourceName, SourcePins, useSourceInfo, type SourceInfo } from "./sources";
 import { HistoryButton } from "./TrajectoryView";
 import { missingValue } from "./trajectory";
 import { measureTurns, sumUsage } from "./usage";
@@ -22,9 +25,6 @@ const PHASE_COLOR = {
   user: "bg-blue-500",
   compaction: "bg-chart-compaction",
 };
-
-const rate = (value: number | null) =>
-  value === null ? missingValue : "≈" + value.toFixed(value < 10 ? 1 : 0) + " tok/s";
 
 function useFormats() {
   const gt = useGT();
@@ -78,7 +78,15 @@ function TimeSplit({ total }: { total: ReturnType<typeof timeTotals>["total"] })
 }
 
 /** Three measures on their own scales, one column per turn, so a turn lines up across them. */
-function TurnChart({ turns, open }: { turns: TurnPoint[]; open: (turn: TurnPoint) => void }) {
+function TurnChart({
+  turns,
+  info,
+  open,
+}: {
+  turns: TurnPoint[];
+  info: SourceInfo;
+  open: (turn: TurnPoint) => void;
+}) {
   const gt = useGT();
   const format = useFormats();
   const [hovered, setHovered] = useState<string | null>(null);
@@ -91,10 +99,9 @@ function TurnChart({ turns, open }: { turns: TurnPoint[]; open: (turn: TurnPoint
   const maxSpeed = Math.max(0, ...turns.map((turn) => turn.usage.averageSpeed ?? 0));
   const maxContext = Math.max(0, ...turns.map((turn) => turn.context ?? 0));
   const labelEvery = turns.length > 400 ? 100 : turns.length > 60 ? 20 : turns.length > 24 ? 5 : 1;
-  const describe = (turn: TurnPoint) =>
+  const figures = (turn: TurnPoint) =>
     [
       gt`Turn ${turn.number}`,
-      turn.model,
       format.duration(turn.durationMs),
       ...PHASES.flatMap((phase) => {
         const time = turn.time?.[phase];
@@ -104,16 +111,28 @@ function TurnChart({ turns, open }: { turns: TurnPoint[]; open: (turn: TurnPoint
       rate(turn.usage.averageSpeed),
       gt`Context` + " " + (turn.context === null ? missingValue : compact(turn.context)),
     ].join(" · ");
+  const describe = (turn: TurnPoint) => info(turn.source).label + " · " + figures(turn);
   const shown = turns.find((turn) => turn.id === hovered) ?? turns.at(-1);
   const hasCompaction = turns.some((turn) => turn.compacted);
+  const segments = sourceSegments(
+    turns.map((turn) => turn.source),
+    evenEdges(turns.length),
+  );
   return (
     <div className="space-y-2">
-      <p className="min-h-8 text-muted-foreground">{shown && describe(shown)}</p>
+      <p className="min-h-8 text-muted-foreground">
+        {shown && (
+          <>
+            <SourceName source={shown.source} info={info} className="mr-2 text-foreground" />
+            {figures(shown)}
+          </>
+        )}
+      </p>
       <div className="flex justify-end">
         <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
       </div>
       <div className="flex gap-2">
-        <div className="flex w-20 shrink-0 flex-col gap-3 text-2xs text-muted-foreground">
+        <div className="mt-6 flex w-20 shrink-0 flex-col gap-3 text-2xs text-muted-foreground">
           {(
             [
               ["h-24", gt`Time`, format.duration(maxDuration)],
@@ -131,78 +150,82 @@ function TurnChart({ turns, open }: { turns: TurnPoint[]; open: (turn: TurnPoint
           ref={view}
           className="min-w-0 flex-1 overflow-x-auto select-none data-panning:cursor-grabbing [scrollbar-width:thin]"
         >
-          <div ref={track} className="flex" style={columnTrack(turns.length, 6)}>
-            {turns.map((turn, index) => (
-              <button
-                key={turn.id}
-                type="button"
-                aria-label={describe(turn)}
-                onPointerEnter={() => setHovered(turn.id)}
-                onFocus={() => setHovered(turn.id)}
-                onClick={() => open(turn)}
-                style={columnSize(6)}
-                className={cn(
-                  "@container flex flex-1 basis-0 flex-col gap-3 hover:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-                  COLUMN_GAP,
-                )}
-              >
-                <span className="flex h-24 flex-col justify-end border-b border-border">
-                  {turn.time ? (
-                    <span
-                      className="flex flex-col-reverse gap-px overflow-hidden rounded-t"
-                      style={height(turn.durationMs ?? 0, maxDuration)}
-                    >
-                      {PHASES.map((phase) => (
-                        <span
-                          key={phase}
-                          className={PHASE_COLOR[phase]}
-                          style={{ flexGrow: turn.time![phase], flexBasis: 0 }}
-                        />
-                      ))}
-                    </span>
-                  ) : (
-                    <span
-                      className="rounded-t bg-muted-foreground/30"
-                      style={height(turn.durationMs ?? 0, maxDuration)}
-                    />
+          <div ref={track} style={columnTrack(turns.length, 6)}>
+            <SourcePins segments={segments} info={info} className="mb-1" />
+            <div className="flex">
+              {turns.map((turn, index) => (
+                <button
+                  key={turn.id}
+                  type="button"
+                  aria-label={describe(turn)}
+                  onPointerEnter={() => setHovered(turn.id)}
+                  onFocus={() => setHovered(turn.id)}
+                  onClick={() => open(turn)}
+                  style={columnSize(6)}
+                  className={cn(
+                    "@container flex flex-1 basis-0 flex-col gap-3 hover:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+                    COLUMN_GAP,
                   )}
-                </span>
-                <span className="flex h-14 flex-col justify-end border-b border-border">
-                  <span
-                    className={cn("rounded-t", PHASE_COLOR.generating)}
-                    style={height(turn.usage.averageSpeed ?? 0, maxSpeed)}
-                  />
-                </span>
-                <span className="relative flex h-14 flex-col justify-end border-b border-border">
-                  <span
-                    className="rounded-t bg-muted-foreground/50"
-                    style={height(turn.context ?? 0, maxContext)}
-                  />
-                  {turn.compacted && (
+                >
+                  <span className="flex h-24 flex-col justify-end border-b border-border">
+                    {turn.time ? (
+                      <span
+                        className="flex flex-col-reverse gap-px overflow-hidden rounded-t"
+                        style={height(turn.durationMs ?? 0, maxDuration)}
+                      >
+                        {PHASES.map((phase) => (
+                          <span
+                            key={phase}
+                            className={PHASE_COLOR[phase]}
+                            style={{ flexGrow: turn.time![phase], flexBasis: 0 }}
+                          />
+                        ))}
+                      </span>
+                    ) : (
+                      <span
+                        className="rounded-t bg-muted-foreground/30"
+                        style={height(turn.durationMs ?? 0, maxDuration)}
+                      />
+                    )}
+                  </span>
+                  <span className="flex h-14 flex-col justify-end border-b border-border">
+                    <span
+                      className={cn("rounded-t", PHASE_COLOR.generating)}
+                      style={height(turn.usage.averageSpeed ?? 0, maxSpeed)}
+                    />
+                  </span>
+                  <span className="relative flex h-14 flex-col justify-end border-b border-border">
+                    <span
+                      className="rounded-t bg-muted-foreground/50"
+                      style={height(turn.context ?? 0, maxContext)}
+                    />
+                    {turn.compacted && (
+                      <span
+                        className={cn(
+                          "absolute inset-x-px mb-0.5 h-1 rounded-full",
+                          PHASE_COLOR.compaction,
+                        )}
+                        style={{ bottom: markAbove(turn.context ?? 0, maxContext) }}
+                      />
+                    )}
+                  </span>
+                  <span className="relative h-4 text-2xs text-muted-foreground">
                     <span
                       className={cn(
-                        "absolute inset-x-px mb-0.5 h-1 rounded-full",
-                        PHASE_COLOR.compaction,
+                        "absolute left-1/2 -translate-x-1/2",
+                        index % labelEvery !== 0 && "hidden @min-[1.125rem]:inline",
                       )}
-                      style={{ bottom: markAbove(turn.context ?? 0, maxContext) }}
-                    />
-                  )}
-                </span>
-                <span className="relative h-4 text-2xs text-muted-foreground">
-                  <span
-                    className={cn(
-                      "absolute left-1/2 -translate-x-1/2",
-                      index % labelEvery !== 0 && "hidden @min-[1.125rem]:inline",
-                    )}
-                  >
-                    {turn.number}
+                    >
+                      {turn.number}
+                    </span>
                   </span>
-                </span>
-              </button>
-            ))}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
+      <SourceKey segments={segments} info={info} />
       {hasCompaction && (
         <p className="flex items-center gap-2 text-2xs text-muted-foreground">
           <span aria-hidden className={cn("h-1 w-3 rounded-full", PHASE_COLOR.compaction)} />
@@ -231,6 +254,7 @@ export function Stats({
   const totals = sumUsage(measured);
   const time = timeTotals(measured);
   const series = turnSeries(measured, runs, attempts, rows);
+  const info = useSourceInfo(thread.environmentId);
   const tools = toolStats(index.entries, thread.threadId, series);
   const open = (turn: TurnPoint) => {
     if (turn.itemId) openEvent(turn.itemId);
@@ -263,6 +287,11 @@ export function Stats({
             ],
           ]}
         />
+        {series.filter((turn) => turn.usage.averageSpeed !== null).length > 1 && (
+          <Section title={gt`Speed over time`}>
+            <SpeedChart turns={series} info={info} open={open} />
+          </Section>
+        )}
         <WorkInsights thread={thread} openEvent={openEvent} partial={windowed} />
         {!series.length && (
           <p className="py-8 text-center text-muted-foreground">{gt`No events yet`}</p>
@@ -296,6 +325,7 @@ export function Stats({
                 <DataTable
                   head={[
                     gt`Turn`,
+                    gt`Model`,
                     gt`Time`,
                     format.phase.generating,
                     format.phase.tools,
@@ -315,6 +345,13 @@ export function Stats({
                       >
                         {turn.number}
                       </button>,
+                      <SourceName
+                        key="model"
+                        source={turn.source}
+                        info={info}
+                        provider={false}
+                        className="max-w-48"
+                      />,
                       format.duration(turn.durationMs),
                       format.duration(turn.time?.generating ?? null),
                       format.duration(turn.time?.tools ?? null),
@@ -327,7 +364,7 @@ export function Stats({
                 />
               </div>
             ) : (
-              <TurnChart turns={series} open={open} />
+              <TurnChart turns={series} info={info} open={open} />
             )}
           </Section>
         )}
@@ -393,11 +430,9 @@ export function Stats({
             <DataTable
               head={[gt`Model`, gt`Turns`, gt`Output`, gt`Speed`, gt`Cache hit`]}
               rows={modelStats(series).map((model) => ({
-                key: model.model,
+                key: model.key,
                 cells: [
-                  <span key="name" className="block max-w-64 truncate font-mono">
-                    {model.model}
-                  </span>,
+                  <SourceName key="name" source={model.source} info={info} className="max-w-64" />,
                   model.turns.toLocaleString(),
                   format.output(model),
                   rate(model.usage.averageSpeed),

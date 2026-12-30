@@ -45,8 +45,14 @@ it("virtualizes a long thread, folds reads, reveals a jump target and shows a di
   await expect.poll(() => row("item-303")).not.toBeNull();
   expect(screen.container.querySelectorAll("[data-event]").length).toBeLessThan(100);
   await expect.element(screen.getByText("9 reads and searches").first()).toBeVisible();
-  // A timeline block far away scrolls there through the virtualized list.
-  await userEvent.click(screen.getByRole("button", { name: /^TOOL file_change/ }).nth(2));
+  // Blocks far away are drawn once scrolled to; choosing one scrolls the virtualized list.
+  const blocks = screen.getByRole("button", { name: /^TOOL file_change/ });
+  expect(blocks.elements().length).toBeLessThan(60);
+  blocks.first().element().closest(".overflow-x-auto")!.scrollLeft = 0;
+  await expect
+    .poll(() => screen.container.querySelector<HTMLElement>(".h-18 > .grid")?.style.left)
+    .toBe("0%");
+  await userEvent.click(blocks.nth(2));
   await expect.poll(() => row("item-29")).not.toBeNull();
   await userEvent.click(row("item-29")!.querySelector("button")!);
   await expect.element(screen.getByText("+new-29")).toBeVisible();

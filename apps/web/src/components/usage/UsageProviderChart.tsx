@@ -11,7 +11,7 @@ import {
   formatUsd,
 } from "@t3tools/shared/usageFormat";
 import { formatRelativeHourShort } from "@t3tools/shared/usageFormatCopy";
-import { useZoom, ZoomButtons } from "../harness/zoom";
+import { tickLabels, useZoom, ZoomButtons } from "../harness/zoom";
 import { cn } from "~/lib/utils";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import { observeResize } from "~/lib/observeResize";
@@ -230,27 +230,6 @@ function buildChart(
   });
 
   return { columns, scale, stepX, paths: paths.toSorted((a, b) => b.total - a.total) };
-}
-
-// Zooming widens the track, which makes room for more dates: the ends and middle, then each halving.
-const DATE_SLOTS = 16;
-const DATE_TIERS = [
-  { every: 8, className: "" },
-  { every: 4, className: "hidden @min-[62.5rem]:inline" },
-  { every: 2, className: "hidden @min-[100rem]:inline" },
-  { every: 1, className: "hidden @min-[200rem]:inline" },
-];
-
-function dateLabels(count: number) {
-  const labels = new Map<number, string>();
-  if (count === 0) return [];
-  for (const { every, className } of DATE_TIERS) {
-    for (let slot = 0; slot <= DATE_SLOTS; slot += every) {
-      const index = Math.round((slot / DATE_SLOTS) * (count - 1));
-      if (!labels.has(index)) labels.set(index, className);
-    }
-  }
-  return Array.from(labels, ([index, className]) => ({ index, className }));
 }
 
 function UsageChartTooltip({
@@ -569,7 +548,7 @@ export function UsageProviderChart({
               ))}
             </UsageChartPlot>
             <div aria-hidden className="relative h-4 text-3xs text-muted-foreground uppercase">
-              {dateLabels(periods.length).map(({ index, className }) => (
+              {tickLabels(periods.length).map(({ index, className }) => (
                 <span
                   key={index}
                   className={cn(

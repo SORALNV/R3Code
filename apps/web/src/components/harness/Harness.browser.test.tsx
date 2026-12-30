@@ -204,6 +204,7 @@ it.each([
   const runs = Array.from({ length: 5 }, (_, i) => ({
     ...fixture.base("run-" + i, fixture.runId, i),
     completedAt: fixture.base("end", fixture.runId, i + 1).completedAt,
+    providerInstanceId: "codex",
     modelSelection: { model: "test" },
   }));
   const providerTurns = runs.map((run, i) => ({

@@ -4,6 +4,9 @@ import { useZoom, ZoomButtons, columnTrack } from "./zoom";
 import { useNavigate } from "@tanstack/react-router";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { useGT, useMessages } from "gt-react";
 import { useDeferredValue, useState, type ReactNode } from "react";
 import { readArchivedThreadShells, useArchivedThreadSnapshots } from "~/lib/archivedThreadsState";
@@ -185,14 +188,32 @@ function Select({
 function Bars({
   rows,
 }: {
-  rows: ReadonlyArray<{ key: string; label: string; measure: Measure; text: ReactNode }>;
+  rows: ReadonlyArray<{
+    key: string;
+    label: string;
+    /** The harnesses behind the row, drawn as their logos. */
+    harnesses: readonly string[];
+    measure: Measure;
+    text: ReactNode;
+  }>;
 }) {
   const max = Math.max(0, ...rows.map((row) => row.measure.value ?? 0));
   return (
     <ul className="space-y-1">
       {rows.map((row) => (
         <li key={row.key} className="flex items-center gap-2">
-          <span className="w-40 shrink-0 break-words">{row.label}</span>
+          <span className="flex w-40 shrink-0 items-center gap-1.5">
+            {row.harnesses.map((harness) => (
+              <ProviderInstanceIcon
+                key={harness}
+                driverKind={ProviderDriverKind.make(harness)}
+                displayName={PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make(harness)] ?? harness}
+                size="compact"
+                className="z-auto"
+              />
+            ))}
+            <span className="min-w-0 break-words">{row.label}</span>
+          </span>
           <span className="h-3 min-w-0 flex-1">
             <span
               className="block h-full rounded-r bg-chart-model"
@@ -495,6 +516,10 @@ export function Analytics({
                   return {
                     key: group.key,
                     label: nameOf(dimension, group.key),
+                    harnesses:
+                      dimension === "harness" || dimension === "model"
+                        ? [...new Set(group.samples.map((sample) => sample.harness))]
+                        : [],
                     measure: value,
                     text: measureText(metric, value, group.samples.length),
                   };

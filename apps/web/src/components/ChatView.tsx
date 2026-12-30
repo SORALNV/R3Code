@@ -195,6 +195,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  startTransition,
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
@@ -3399,7 +3400,11 @@ export default function ChatView(props: ChatViewProps) {
   if (harness !== null && harness.key !== routeThreadKey) setHarness(null);
   const changeView = (view: HarnessView, focus?: string) => {
     if (view !== "chat") closeThreadFindIn(routeThreadKey);
-    setHarness(view === "chat" ? null : { key: routeThreadKey, view, ...(focus ? { focus } : {}) });
+    startTransition(() =>
+      setHarness(
+        view === "chat" ? null : { key: routeThreadKey, view, ...(focus ? { focus } : {}) },
+      ),
+    );
   };
   const threadFindEnabled =
     isServerThread && harnessView === "chat" && serverConfig?.threadFind === true;

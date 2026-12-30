@@ -2,13 +2,15 @@ import { ContextEfficiency, Growth } from "./ContextEfficiency";
 import { useGT } from "gt-react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useContextData } from "./contextData";
 import { PARTS, type ContextCall, type ContextPoint } from "./contextModel";
 import { compact, DataTable, height, markAbove, Section, Tiles } from "./parts";
+import { evenEdges, sourceSegments, type Source } from "./sourceModel";
+import { SourceKey, SourceName, SourcePins, useSourceInfo, type SourceInfo } from "./sources";
 import { HistoryButton } from "./TrajectoryView";
 import { missingValue } from "./trajectory";
 import { callSummary } from "./turnStats";
@@ -83,7 +85,10 @@ type Column = {
   marked: boolean;
   description: string;
   /** The figures shown above the chart while this column is pointed at. */
-  readout: ReactNode;
+  title: string;
+  /** In place of the legend when the make-up is unknown. */
+  note?: string | undefined;
+  source: Source | null;
 };
 
 function Columns({
@@ -91,9 +96,11 @@ function Columns({
   max,
   limit,
   contextLimit,
+  info,
   onOpen,
 }: {
   columns: readonly Column[];
+  info: SourceInfo;
   max: number;
   limit?: { value: number; name: string } | undefined;
   contextLimit?: { value: number; name: string } | undefined;
@@ -107,16 +114,37 @@ function Columns({
     startAtEnd: true,
   });
   const shown = columns.find((column) => column.key === hovered) ?? columns.at(-1);
+  const segments = sourceSegments(
+    columns.map((column) => column.source),
+    evenEdges(columns.length),
+  );
   const labelEvery =
     columns.length > 400 ? 100 : columns.length > 60 ? 20 : columns.length > 24 ? 5 : 1;
   return (
     <div className="space-y-2">
-      <div className="min-h-12 space-y-1">{shown?.readout}</div>
+      <div className="min-h-12 space-y-1">
+        {shown && (
+          <>
+            <p className="flex flex-wrap items-center gap-x-2">
+              <span>{shown.title}</span>
+              {shown.source && <SourceName source={shown.source} info={info} />}
+            </p>
+            {shown.segments ? (
+              <Legend
+                segments={shown.segments.filter((segment) => segment.value >= 1)}
+                total={shown.total}
+              />
+            ) : (
+              <p className="text-muted-foreground">{shown.note}</p>
+            )}
+          </>
+        )}
+      </div>
       <div className="flex justify-end">
         <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
       </div>
       <div className="flex gap-2">
-        <div className="relative h-48 w-14 shrink-0 text-right text-2xs text-muted-foreground">
+        <div className="relative mt-6 h-48 w-14 shrink-0 text-right text-2xs text-muted-foreground">
           <span className="absolute top-0 right-0">{compact(max)}</span>
           <span className="absolute top-1/2 right-0 -translate-y-1/2">{compact(max / 2)}</span>
           <span className="absolute right-0 bottom-0">0</span>
@@ -125,83 +153,87 @@ function Columns({
           ref={view}
           className="min-w-0 flex-1 overflow-x-auto select-none data-panning:cursor-grabbing [scrollbar-width:thin]"
         >
-          <div ref={track} className="relative flex" style={columnTrack(columns.length, 6)}>
-            <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-48">
-              <div className="absolute inset-x-0 top-0 border-t border-border/60" />
-              <div className="absolute inset-x-0 top-1/2 border-t border-border/60" />
-              {limit && (
-                <div
-                  className="absolute inset-x-0 z-10 border-t border-dashed border-warning"
-                  style={{ bottom: height(limit.value, max).height }}
-                />
-              )}
-              {contextLimit && (
-                <div
-                  className="absolute inset-x-0 z-10 border-t border-dashed border-chart-model"
-                  style={{ bottom: height(contextLimit.value, max).height }}
-                />
-              )}
-            </div>
-            {columns.map((column, index) => (
-              <button
-                key={column.key}
-                type="button"
-                aria-label={column.description}
-                onPointerEnter={() => setHovered(column.key)}
-                onFocus={() => setHovered(column.key)}
-                onClick={() => onOpen(column.key)}
-                style={columnSize(6)}
-                className={cn(
-                  "@container flex flex-1 basis-0 flex-col hover:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-                  COLUMN_GAP,
-                  shown?.key === column.key && "bg-muted/60",
+          <div ref={track} style={columnTrack(columns.length, 6)}>
+            <SourcePins segments={segments} info={info} className="mb-1" />
+            <div className="relative flex">
+              <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-48">
+                <div className="absolute inset-x-0 top-0 border-t border-border/60" />
+                <div className="absolute inset-x-0 top-1/2 border-t border-border/60" />
+                {limit && (
+                  <div
+                    className="absolute inset-x-0 z-10 border-t border-dashed border-warning"
+                    style={{ bottom: height(limit.value, max).height }}
+                  />
                 )}
-              >
-                <span className="relative flex h-48 flex-col justify-end border-b border-border">
-                  {column.segments ? (
-                    <span
-                      className="flex flex-col-reverse overflow-hidden rounded-t"
-                      style={height(column.total, max)}
-                    >
-                      {column.segments.map((segment) => (
-                        <span
-                          key={segment.name}
-                          className={segment.color}
-                          style={{ flexGrow: segment.value, flexBasis: 0 }}
-                        />
-                      ))}
-                    </span>
-                  ) : (
-                    <span
-                      className="rounded-t border border-b-0 border-muted-foreground/50 bg-chart-unknown"
-                      style={height(column.total, max)}
-                    />
+                {contextLimit && (
+                  <div
+                    className="absolute inset-x-0 z-10 border-t border-dashed border-chart-model"
+                    style={{ bottom: height(contextLimit.value, max).height }}
+                  />
+                )}
+              </div>
+              {columns.map((column, index) => (
+                <button
+                  key={column.key}
+                  type="button"
+                  aria-label={column.description}
+                  onPointerEnter={() => setHovered(column.key)}
+                  onFocus={() => setHovered(column.key)}
+                  onClick={() => onOpen(column.key)}
+                  style={columnSize(6)}
+                  className={cn(
+                    "@container flex flex-1 basis-0 flex-col hover:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+                    COLUMN_GAP,
+                    shown?.key === column.key && "bg-muted/60",
                   )}
-                  {column.marked && (
-                    <span
-                      className="absolute inset-x-px mb-0.5 h-1 rounded-full bg-chart-compaction"
-                      style={{ bottom: markAbove(column.total, max) }}
-                    />
-                  )}
-                </span>
-                <span className="relative h-4 text-2xs text-muted-foreground">
-                  {column.label && (
-                    <span
-                      className={cn(
-                        "absolute left-1/2 -translate-x-1/2",
-                        // Zoomed in far enough, every column has room for its number.
-                        index % labelEvery !== 0 && "hidden @min-[1.125rem]:inline",
-                      )}
-                    >
-                      {column.label}
-                    </span>
-                  )}
-                </span>
-              </button>
-            ))}
+                >
+                  <span className="relative flex h-48 flex-col justify-end border-b border-border">
+                    {column.segments ? (
+                      <span
+                        className="flex flex-col-reverse overflow-hidden rounded-t"
+                        style={height(column.total, max)}
+                      >
+                        {column.segments.map((segment) => (
+                          <span
+                            key={segment.name}
+                            className={segment.color}
+                            style={{ flexGrow: segment.value, flexBasis: 0 }}
+                          />
+                        ))}
+                      </span>
+                    ) : (
+                      <span
+                        className="rounded-t border border-b-0 border-muted-foreground/50 bg-chart-unknown"
+                        style={height(column.total, max)}
+                      />
+                    )}
+                    {column.marked && (
+                      <span
+                        className="absolute inset-x-px mb-0.5 h-1 rounded-full bg-chart-compaction"
+                        style={{ bottom: markAbove(column.total, max) }}
+                      />
+                    )}
+                  </span>
+                  <span className="relative h-4 text-2xs text-muted-foreground">
+                    {column.label && (
+                      <span
+                        className={cn(
+                          "absolute left-1/2 -translate-x-1/2",
+                          // Zoomed in far enough, every column has room for its number.
+                          index % labelEvery !== 0 && "hidden @min-[1.125rem]:inline",
+                        )}
+                      >
+                        {column.label}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
+      <SourceKey segments={segments} info={info} />
       {columns.some((column) => column.marked) && (
         <p className="flex items-center gap-2 text-2xs text-muted-foreground">
           <span aria-hidden className="h-1 w-3 rounded-full bg-chart-compaction" />
@@ -356,7 +388,10 @@ export function ContextView({
   const [table, setTable] = useState(false);
   const data = useContextData(thread);
   const { points } = data;
+  const info = useSourceInfo(thread.environmentId);
+  const sourceOf = (point: ContextPoint) => data.sources.get(point.key) ?? null;
   const latest = points.findLast((point) => point.kind === "turn");
+  const latestSource = latest && sourceOf(latest);
   const used = latest?.used ?? context?.usedTokens ?? null;
   const max = latest?.max ?? context?.maxTokens ?? null;
   const threshold = latest?.threshold ?? context?.autoCompactThreshold ?? null;
@@ -421,35 +456,25 @@ export function ContextView({
     const segments = mode === "parts" ? partSegments(point) : cacheSegments(point);
     return {
       key: point.key,
+      source: sourceOf(point),
       label: point.kind === "turn" && point.turn !== null ? String(point.turn) : "",
       total: point.used,
       segments,
       marked: point.compacted,
       description: name(point) + " · " + compact(point.used) + " tok",
-      readout: (
-        <>
-          <p>
-            {name(point)} · {compact(point.used)}
-            {point.max ? " / " + compact(point.max) : ""} tok
-            {delta(point) && " · " + delta(point)}
-            {point.after !== null && " → " + compact(point.after)}
-          </p>
-          {segments ? (
-            <Legend
-              segments={segments.filter((segment) => segment.value >= 1)}
-              total={point.used}
-            />
-          ) : (
-            <p className="text-muted-foreground">
-              {point.pending
-                ? data.failed
-                  ? gt`Detail unavailable`
-                  : gt`Reading tool output…`
-                : gt`Load more history to see what fills it.`}
-            </p>
-          )}
-        </>
-      ),
+      title:
+        name(point) +
+        " · " +
+        compact(point.used) +
+        (point.max ? " / " + compact(point.max) : "") +
+        " tok" +
+        (delta(point) && " · " + delta(point)) +
+        (point.after === null ? "" : " → " + compact(point.after)),
+      note: point.pending
+        ? data.failed
+          ? gt`Detail unavailable`
+          : gt`Reading tool output…`
+        : gt`Load more history to see what fills it.`,
     };
   });
   const maxUsed = Math.max(1, ...points.map((point) => point.used));
@@ -526,6 +551,9 @@ export function ContextView({
               / {max === null ? missingValue : compact(max)} tok
             </span>
             {used !== null && max !== null && <span>{percent(used, max)}</span>}
+            {latestSource && (
+              <SourceName source={latestSource} info={info} className="ml-auto self-center" />
+            )}
           </p>
           <ZoomBar className="bg-muted">
             {latestSegments?.map((segment) => (
@@ -614,6 +642,7 @@ export function ContextView({
                 <DataTable
                   head={[
                     gt`Turn`,
+                    gt`Model`,
                     gt`Context`,
                     gt`Change`,
                     ...PARTS.map((part) => (part === "other" ? gt`Other / Unknown` : labels[part])),
@@ -630,6 +659,17 @@ export function ContextView({
                       >
                         {name(point)}
                       </button>,
+                      sourceOf(point) ? (
+                        <SourceName
+                          key="model"
+                          source={sourceOf(point)!}
+                          info={info}
+                          provider={false}
+                          className="max-w-48"
+                        />
+                      ) : (
+                        missingValue
+                      ),
                       compact(point.used),
                       delta(point) || missingValue,
                       ...PARTS.map((part) =>
@@ -645,6 +685,7 @@ export function ContextView({
             ) : (
               <Columns
                 columns={contextColumns}
+                info={info}
                 max={columnMax}
                 limit={showLimit ? { value: threshold, name: gt`Auto-compact at` } : undefined}
                 contextLimit={
@@ -672,25 +713,21 @@ export function ContextView({
             <Columns
               columns={turnInputs.map(({ point, total, segments, hit }) => ({
                 key: point.key,
+                source: sourceOf(point),
                 label: point.turn === null ? "" : String(point.turn),
                 total,
                 segments,
                 marked: false,
                 description: name(point) + " · " + compact(total) + " tok",
-                readout: (
-                  <>
-                    <p>
-                      {name(point)} · {compact(total)} tok
-                      {hit && " · " + gt`Cache hit` + " " + hit}
-                    </p>
-                    <Legend
-                      segments={segments.filter((segment) => segment.value >= 1)}
-                      total={total}
-                    />
-                  </>
-                ),
+                title:
+                  name(point) +
+                  " · " +
+                  compact(total) +
+                  " tok" +
+                  (hit ? " · " + gt`Cache hit` + " " + hit : ""),
               }))}
               max={Math.max(1, ...turnInputs.map((turn) => turn.total))}
+              info={info}
               onOpen={open}
             />
           </Section>

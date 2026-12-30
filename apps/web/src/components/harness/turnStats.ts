@@ -4,6 +4,7 @@ import type {
   OrchestrationV2RunAttempt as Attempt,
   OrchestrationV2TurnItem as Item,
 } from "@t3tools/contracts/orchestrationV2";
+import { runSource, runsOfTurns, sourceKey } from "./sourceModel";
 import { describeItem, stringify, type Entry } from "./trajectory";
 import { sumUsage, type MeasuredTurn } from "./usage";
 
@@ -67,11 +68,10 @@ export function turnSeries(
   return userTurns(runs).map((run, index) => {
     const turns = byRun.get(run.id) ?? [];
     const time = timeTotals(turns);
-    const last = turns.at(-1)?.turn;
     return {
       id: run.id,
       number: index + 1,
-      model: last?.model ?? run.modelSelection.model,
+      source: runSource(run, turns.findLast(({ turn }) => turn.model)?.turn.model),
       measured: turns,
       usage: sumUsage(turns),
       durationMs: time.durationMs || null,
@@ -89,17 +89,6 @@ function userTurns(runs: readonly Run[]) {
   return runs
     .filter((run) => run.startedAt && run.status !== "rolled_back")
     .toSorted((a, b) => a.ordinal - b.ordinal);
-}
-
-function runsOfTurns(attempts: readonly Attempt[], rows: readonly Row[]) {
-  const runOf = new Map<string, string>();
-  for (const attempt of attempts) {
-    if (attempt.providerTurnId) runOf.set(attempt.providerTurnId, attempt.runId);
-  }
-  for (const { item } of rows) {
-    if (item.runId && item.providerTurnId) runOf.set(item.providerTurnId, item.runId);
-  }
-  return runOf;
 }
 
 /** User turn number by provider turn id. */
@@ -122,8 +111,9 @@ export function turnNumbers(
 export type TurnPoint = ReturnType<typeof turnSeries>[number];
 
 export function modelStats(turns: readonly TurnPoint[]) {
-  return [...groupBy(turns, (turn) => turn.model)].map(([model, list]) => ({
-    model,
+  return [...groupBy(turns, (turn) => sourceKey(turn.source))].map(([key, list]) => ({
+    key,
+    source: list[0]!.source,
     turns: list.length,
     usage: sumUsage(list.flatMap((turn) => turn.measured)),
   }));

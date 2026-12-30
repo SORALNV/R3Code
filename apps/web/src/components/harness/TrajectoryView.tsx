@@ -12,7 +12,14 @@ import {
 } from "lucide-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { OrchestrationV2TurnItem as Item } from "@t3tools/contracts/orchestrationV2";
-import { memo, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+  type KeyboardEvent,
+} from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadVisibleTurnItems, useThreadHistory } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
@@ -20,11 +27,14 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Block, EventRow, TurnLabel } from "./EventRows";
+import { EventRow, TurnLabel } from "./EventRows";
 import { ExportButton } from "./ExportButton";
 import { useInsights } from "./insights";
-import { useZoom, ZoomButtons } from "./zoom";
+import { Swimlanes } from "./Swimlanes";
 import { indexTrajectory, describeItem, matches, type Entry, type EventData } from "./trajectory";
+import { useThreadRecords } from "./records";
+import { threadSources } from "./sourceModel";
+import { useSourceInfo } from "./sources";
 import { listRows, passes, phaseByItem, seek, type Filter, type Step } from "./trajectoryRows";
 import { TrajectoryScrubber } from "./TrajectoryScrubber";
 
@@ -38,6 +48,9 @@ export function HarnessTabs({
   onChange: (value: HarnessView) => void;
 }) {
   const gt = useGT();
+  const [, startTransition] = useTransition();
+  // The tab answers at once; the view behind it renders without blocking the page.
+  const [shown, setShown] = useOptimistic(view);
   return (
     <div
       role="group"
@@ -53,13 +66,18 @@ export function HarnessTabs({
           [gt`Agents`, NetworkIcon, "agents"],
         ] as const
       ).map(([label, Icon, value]) => {
-        const selected = view === value;
+        const selected = shown === value;
         return (
           <button
             type="button"
             key={value}
             aria-pressed={selected}
-            onClick={() => onChange(value)}
+            onClick={() =>
+              startTransition(() => {
+                setShown(value);
+                onChange(value);
+              })
+            }
             className={cn(
               "flex shrink-0 items-center gap-1.5 border-b-2 px-1 font-medium",
               selected
@@ -75,95 +93,6 @@ export function HarnessTabs({
     </div>
   );
 }
-
-const STEP_WIDTH = 14;
-
-const Swimlanes = memo(function Swimlanes({
-  steps,
-  duration,
-  jump,
-  cursor,
-  warnings,
-  phases,
-}: {
-  steps: Step[];
-  duration: boolean;
-  jump: (id: string) => void;
-  cursor: string | null;
-  warnings: ReadonlyMap<string, string>;
-  phases: ReadonlyMap<string, { label: string; color: string }>;
-}) {
-  const gt = useGT();
-  const { view, track, zoomBy, showAll } = useZoom({
-    count: steps.length,
-    step: STEP_WIDTH,
-    inset: 16,
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the selected event visible when scrubbing or navigating with the keyboard.
-  useEffect(() => {
-    if (!cursor) return;
-    const node = view.current;
-    const block = node?.querySelector('[aria-current="true"]');
-    if (!node || !block) return;
-    const lane = node.getBoundingClientRect();
-    const rect = block.getBoundingClientRect();
-    if (rect.right <= lane.left || rect.left >= lane.right) {
-      node.scrollBy((rect.left + rect.right - lane.left - lane.right) / 2, 0);
-    }
-  }, [cursor, view]);
-  return (
-    <div className="flex shrink-0 items-start border-y border-border bg-muted/20 py-2">
-      <div className="grid w-16 shrink-0 grid-rows-3 border-r border-border pl-3 font-mono text-2xs leading-6 text-muted-foreground">
-        <span>{gt`Input`}</span>
-        <span>{gt`Model`}</span>
-        <span>{gt`Tools`}</span>
-      </div>
-      <div ref={view} className="min-w-0 flex-1 overflow-x-auto px-2 pb-2 [scrollbar-width:thin]">
-        <div
-          ref={track}
-          className="relative flex h-18"
-          // --zoom is set on the node itself, so zooming never re-renders thousands of blocks.
-          style={{
-            width: `max(100%, calc(max(100%, ${steps.length * STEP_WIDTH}px) * var(--zoom, 1)))`,
-          }}
-        >
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-6 h-6 border-y border-border/60"
-          />
-          {steps.map(({ data, role }) => (
-            <div
-              key={data.id}
-              className="relative grid basis-0 grid-rows-3"
-              style={{
-                minWidth: "min(10px, calc(10px * var(--zoom, 1)))",
-                flexGrow: duration ? Math.max(1, data.durationMs ?? 1) : 1,
-              }}
-            >
-              <Block
-                role={role}
-                data={data}
-                jump={jump}
-                current={data.id === cursor}
-                warning={warnings.get(data.id)}
-                phase={phases.get(data.id)?.label}
-              />
-              {phases.size > 0 && (
-                <span
-                  data-phase={phases.get(data.id)?.label}
-                  className={cn("absolute inset-x-0 -bottom-1.5 h-1", phases.get(data.id)?.color)}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="flex h-18 shrink-0 flex-col justify-center border-l border-border px-1">
-        <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
-      </div>
-    </div>
-  );
-});
 
 export function HistoryButton({
   thread,
@@ -321,6 +250,9 @@ export function Trajectory({
     warnings.set(itemId, previous ? previous + "\n" + message : message);
   }
   const phases = phaseByItem(rows, insights.phases);
+  const info = useSourceInfo(thread.environmentId);
+  const records = useThreadRecords(thread, false);
+  const ran = threadSources(records.turns, records.runs, records.attempts, records.rows);
   const query = search.trim().toLowerCase();
   const steps = index.entries.flatMap((entry) => {
     if (callsOnly && entry.role !== "TOOL") return [];
@@ -484,6 +416,13 @@ export function Trajectory({
         cursor={cursor}
         warnings={warnings}
         phases={phases}
+        info={info}
+        sources={steps.map(
+          ({ row }) =>
+            ran.byTurn.get(row.item.providerTurnId ?? "") ??
+            ran.byRun.get(row.item.runId ?? "") ??
+            null,
+        )}
       />
       <TrajectoryScrubber steps={steps} cursor={cursor} onSeek={jump} />
       {!items.length ? (

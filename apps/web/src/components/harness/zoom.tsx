@@ -182,6 +182,28 @@ export const columnSize = (step: number) => ({
 export const COLUMN_GAP =
   "items-center *:w-[calc(100%_-_min(2px,20cqw))] *:max-w-[calc(28px*max(1,var(--zoom,1)))]";
 
+// Zooming widens the track, which makes room for more axis labels: the ends and middle, then each halving.
+const TICK_SLOTS = 16;
+const TICK_TIERS = [
+  { every: 8, className: "" },
+  { every: 4, className: "hidden @min-[62.5rem]:inline" },
+  { every: 2, className: "hidden @min-[100rem]:inline" },
+  { every: 1, className: "hidden @min-[200rem]:inline" },
+];
+
+/** Which of `count` positions get an axis label inside an `@container` track. */
+export function tickLabels(count: number) {
+  const labels = new Map<number, string>();
+  if (count === 0) return [];
+  for (const { every, className } of TICK_TIERS) {
+    for (let slot = 0; slot <= TICK_SLOTS; slot += every) {
+      const index = Math.round((slot / TICK_SLOTS) * (count - 1));
+      if (!labels.has(index)) labels.set(index, className);
+    }
+  }
+  return Array.from(labels, ([index, className]) => ({ index, className }));
+}
+
 /** A single proportion bar; pinching widens it until its thin slices can be seen. */
 export function ZoomBar({ className, children }: { className: string; children: ReactNode }) {
   const { view, track } = useZoom({ count: 1, step: 0 });
