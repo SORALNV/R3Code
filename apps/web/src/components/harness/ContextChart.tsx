@@ -8,7 +8,7 @@ import { SourceKey, SourceName, SourcePins, type SourceInfo } from "./sources";
 import { missingValue } from "./trajectory";
 import { tickLabels, useZoom, ZoomButtons } from "./zoom";
 
-export const CONTEXT_CHART_MAX = 1_000_000;
+const CONTEXT_CHART_MAX = 1_000_000;
 
 const WIDTH = 1000;
 const TOP = 4;

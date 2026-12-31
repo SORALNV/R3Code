@@ -10,7 +10,7 @@ body {
   padding: 0 4vw 5rem;
 }
 header,
-form {
+form:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 10px;
