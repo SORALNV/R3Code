@@ -1,123 +1,121 @@
-<p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
-</p>
-
-<h1 align="center">T3 Code</h1>
-
-<p align="center">The open-source control plane for coding agents.</p>
+<h1 align="center">R3Code</h1>
 
 <p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  T3 Code のソースコードをベースにした、非公式の macOS リモートクライアント &amp; エージェント分析ツール
 </p>
 
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
+  <a href="https://github.com/SORALNV/R3Code/releases/latest"><strong>最新リリースをダウンロード (DMG)</strong></a> ·
+  <a href="./apps/web/r3code/README.md">詳細ガイド</a> ·
+  <a href="./apps/web/studio/README.md">R3Code Studio</a> ·
+  <a href="https://github.com/pingdotgg/t3code">公式 T3 Code</a>
 </p>
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+> [!NOTE]
+> **非公式フォークについて**
+> R3Code は MIT ライセンスで公開されている T3 Code のソースコードから派生した**非公式プロジェクト**です。T3 Tools, Inc. との提携・推奨・保守関係はありません。公式版は [t3.codes](https://t3.codes) / [pingdotgg/t3code](https://github.com/pingdotgg/t3code) をご覧ください。
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+---
 
-## What you get
+## R3Code とは
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+**R3Code** は、Apple Silicon 搭載 Mac（macOS 14 以降）向けの軽量なネイティブクライアント（Rust + Tauri + macOS 標準 WebKit）です。
 
-## Install
+公式 T3 Code サーバーや **T3 Connect** との互換性を維持したまま、コーディングエージェントの動作を詳しく振り返るための可視化・分析画面を追加しています。R3Code 単体にはサーバー機能を含まないため、プロジェクトやエージェントの実行は接続先の公式 T3 Code サーバーが行います。
 
-### Desktop app
+### 使える構成
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+既存の T3 Code 環境をそのまま活かせます。プロジェクトの移行やコピーは不要です。
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+```text
+パターン A：ホスト Mac + クライアント Mac（2 台構成）
+  ホスト Mac（例: Mac Studio） : 公式 T3 Code（サーバー実行） [+ 任意で R3Code Studio]
+  クライアント Mac（MacBook）  : R3Code（T3 Connect または Tailscale HTTPS で接続）
 
-If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
-
-### Command line
-
-This installs the `t3` command. Run `t3` to start the server and open the web app.
-
-```bash
-curl -fsSL https://t3.codes/install.sh | sh
+パターン B：1 台の MacBook だけで使う（既存 T3 Code と併用）
+  自分の MacBook（Apple Silicon）
+    ├── 公式 T3 Code : 既存のプロジェクトとエージェントをそのまま実行
+    └── R3Code       : 同じ Mac の公式 T3 Code へ接続して操作・分析
 ```
 
-On Windows, in PowerShell:
+---
 
-```powershell
-irm https://t3.codes/install.ps1 | iex
+## 主な機能
+
+| 機能                     | 概要                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Trajectory タブ**      | 入力・思考・ツール実行・エラーを時系列のレーンで表示。エラー/警告フィルタ、横断検索、時間スライダー、マスキング付きエクスポートに対応                                                                        |
+| **Context タブ**         | コンテキスト消費の推移、ツール別使用量、再読み込み・重複出力の検出、Compaction 後の保持量を表示。Studio 連携時は `System prompt` / `Tool schemas` / `MCP tools` / `Skills & instructions` / `Hooks` まで分解 |
+| **Stats タブ**           | ターンごとの TPS（tok/s）推移を滑らかな傾向線で表示（**Output speed** / **Including waits** 切替・モデル切替ピン付き）。所要時間内訳、リトライ回数、テスト検証状況を集計                                     |
+| **Agents タブ**          | サブエージェントの親子関係、並列稼働区間、同時稼働数の最大値をタイムラインで表示                                                                                                                             |
+| **Analytics**            | 複数スレッドを横断してハーネス・モデル・推論強度ごとの効率を比較。JSON / JSONL データセットのローカル読み込みにも対応                                                                                        |
+| **アプリ内アップデート** | サイドバー下部の更新ボタンから GitHub Release の署名付きアーカイブを検証して更新・再起動（v0.2.7 以降）                                                                                                      |
+| **オンデバイス音声入力** | Apple Speech ヘルパーを同梱し、macOS 26 以降でローカル文字起こしに対応                                                                                                                                       |
+
+各タブの詳しい見方とキーボードショートカットは [**詳細ガイド（apps/web/r3code/README.md）**](./apps/web/r3code/README.md) を参照してください。
+
+---
+
+## クイックスタート
+
+### 1. アプリをインストール
+
+1. [**Releases**](https://github.com/SORALNV/R3Code/releases/latest) から最新の **`R3Code.dmg`** をダウンロードします（Apple Silicon Mac / macOS 14 以降）。
+2. DMG を開き、`R3Code.app` を `Applications` フォルダへドラッグします。
+   - ※ 配布ビルドはアドホック署名であり、Apple の公証は受けていません。初回起動時に確認が出た場合は、macOS の「プライバシーとセキュリティ」から許可してください。
+
+### 2. 公式 T3 Code サーバーに接続
+
+ホスト側（別マシン、または同じ MacBook）で公式 T3 Code を起動した状態で接続します。
+
+- **T3 Connect で接続**: ホスト側で T3 Connect を有効にし、R3Code の **Sign in to T3 Connect → Continue with email** から同じアカウントでログインしてホストを選択します。
+- **直接接続（Tailscale HTTPS / LAN）**: ホスト側の **Settings → Sharing & access** で作成したペアリングリンクを、R3Code の **Add environment → Remote link** に貼り付けます。対応サーバーでは Secure Enclave 鍵で認証を自動更新します。
+
+### 3. アップデート
+
+v0.2.7 以降は、サイドバー下部の更新ボタン（上向き矢印）から **更新確認 → ダウンロード → 署名検証 → インストール・再起動** までアプリ内で完結します。v0.2.6 以前を使っている場合のみ、一度最新の DMG から手動で置き換えてください。
+
+---
+
+## オプション：R3Code Studio（ホスト Mac 補助サービス）
+
+ホスト Mac に読み取り専用の軽量サービス [**R3Code Studio**](./apps/web/studio/README.md) を追加すると、公式 T3 Code サーバーや T3 Connect の設定を一切変更せずに、次の機能が拡張されます（Tailscale 環境向け）。
+
+- **実測の出力速度（Output speed）**: Claude / OpenCode / Antigravity / DeepSeek Harness のローカル記録から、待ち時間を除いた純粋な生成速度を計測
+- **Context の詳細内訳**: Claude / Codex / DeepSeek Harness のセッションログから、`Other overhead` に隠れていた `System prompt`・`Tool schemas`・`MCP tools`・`Skills & instructions`・`Hooks`・`Compaction` 保持分を可視化
+- **ダッシュボード機能**: 全スレッドのトークン・推定コスト集計、会話・ツール出力の横断検索、承認待ち・エラー通知、Mistral Vibe 月間利用枠の Usage 表示
+
+```sh
+git clone https://github.com/SORALNV/R3Code.git
+cd R3Code
+./apps/web/studio/install.sh
 ```
 
-To try it once without an install, run `npx t3@latest`.
+R3Code が Tailscale のホスト（`*.ts.net`）へ接続している場合は、同じホスト上の Studio を自動で検出します。詳しくは [**apps/web/studio/README.md**](./apps/web/studio/README.md) をご覧ください。
 
-### Phone
+---
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+## 開発・ビルド・自動リリース
 
-### Sign in to an agent
+Apple Silicon Mac（Xcode 27 / Swift 6.4、Rust、Node / pnpm）でルートディレクトリからビルドできます。
 
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
+```sh
+./apps/web/r3code/package.sh
+```
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+`main` ブランチへ push すると [`.github/workflows/r3code-release.yml`](./.github/workflows/r3code-release.yml) が自動でパッチ版番号を更新し、ビルド・署名・GitHub Release（`R3Code.dmg` / `R3Code.app.tar.gz` / `.sig` / `latest.json`）の公開まで行います。ドキュメントや CI のみの変更はコミット件名に `[skip release]` を付けてスキップします。
 
-## "Wait, what are you selling me?"
+ビルド詳細・署名鍵・検証コマンドは [**apps/web/r3code/README.md**](./apps/web/r3code/README.md) を参照してください。
 
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
+---
 
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+## ドキュメント
 
-## Documentation
+- [**R3Code 詳細ガイド**](./apps/web/r3code/README.md) — 接続方式、各タブの読み方、アップデート、ビルド、検証
+- [**R3Code Studio ガイド**](./apps/web/studio/README.md) — ホスト Mac 補助サービスの導入、対応ハーネス、運用、Mistral Vibe 利用枠連携
+- [**上流 T3 Code ドキュメント**](./docs/README.md) — ベースとなっている T3 Code の仕様・内部設計
 
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
+## ライセンスと商標
 
-[All docs](./docs/README.md) has the full list.
-
-## Contributing
-
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
-
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
-
-## License
-
-The source code in this repository is licensed under the [MIT License](./LICENSE).
-
-## Trademarks and forks
-
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+- ソースコードは [**MIT License**](./LICENSE) で提供されます。
+- MIT ライセンスはソースコードにのみ適用され、T3 Tools, Inc. の商標・ロゴ・ブランド資産の使用権を付与するものではありません。詳細は [**TRADEMARK.md**](./TRADEMARK.md) を参照してください。

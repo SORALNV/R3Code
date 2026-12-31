@@ -4,9 +4,11 @@ T3 Code をベースにした非公式のリモート専用クライアントで
 
 ## 接続
 
-1. ホストの Mac Studio で公式 T3 Code を起動し、T3 Connect でホストを公開します。
+別マシン（例: Mac Studio をホスト、MacBook をクライアント）でも、**すでに公式 T3 Code を使っている 1 台の MacBook 内**でも利用できます。既存のプロジェクトをコピーする必要はなく、公式 T3 Code サーバーへそのまま接続します。
+
+1. ホスト Mac（別マシンまたは同じ Mac）で公式 T3 Code を起動し、T3 Connect でホストを公開します。
 2. R3Code の **Sign in to T3 Connect → Continue with email** から同じアカウントのメールアドレスと確認コードを入力します。必要に応じて認証アプリのコードも入力します。
-3. Mac Studio を選択します。ホスト側が承認を要求する場合は、既存の端末から承認します。接続後は **Connection → T3 Connect Account…** で一覧の再表示とサインアウトができます。
+3. 接続先のホスト Mac を選択します。ホスト側が承認を要求する場合は、既存の端末から承認します。接続後は **Connection → T3 Connect Account…** で一覧の再表示とサインアウトができます。
 4. 直接接続の場合は、ホストの **Settings → Sharing & access** で作成したペアリングリンクを **Add environment → Remote link** に貼り付けます。信頼できるネットワークで使い、可能なら HTTPS を利用してください。
 
 ### 直接接続の自動更新
@@ -71,11 +73,12 @@ Trajectory、Context、Stats を開くと、未取得の履歴を順番に読み
 
 **Make-up の色分け**
 
-- **System / Tools** はシステム指示やツール定義に相当する推定分です。同じプロバイダースレッドで履歴が揃った区間を基にします。
-- **Retained after compaction** は圧縮後に残った内容、**Handoff text** は引き継ぎ文です。
+- **System / Tools**（Studio 連携時は **System prompt**）はシステム指示やツール定義に相当する推定分です。Studio 未接続時は同じプロバイダースレッドで履歴が揃った非圧縮区間を基に推定します。
+- Studio 連携時（Claude / Codex / DeepSeek Harness）は、ローカルのセッションログから **Tool schemas**（組み込みツール定義）、**MCP tools**（MCP ツール定義・指示）、**Skills & instructions**（スキル・CLAUDE.md・開発者指示など）、**Hooks**（実際にコンテキストへ入った Hook 出力）も個別に表示します。
+- **Retained after compaction** は圧縮後に残った要約・保持履歴、**Handoff text** は引き継ぎ文です。圧縮時に `afterTokenCount` や要約本文が返らないハーネス（Codex など）でも、圧縮後の残差から推定します。
 - **Your messages** は自分の入力、**Replies** はモデルの返答、**Thinking** は報告値に基づく推論分です。
 - **Tool calls** はツールに渡した内容、**Tool results** は実行結果です。
-- **Other overhead** は履歴が揃っていても分類できない残りです。黒い **Unknown** は履歴や詳細の不足、出力の期限切れなどで分類できない部分です。
+- **Other overhead** は履歴が揃っていても分類できない残り（API 書式やトークン推定誤差など）です。黒い **Unknown** は履歴や詳細の不足、出力の期限切れなどで分類できない部分です。
 
 ツールの出力は履歴とは別に `orchestration.getTurnItem` で取得します。同時に 8 件まで、Context は新しい方から 2,000 件ずつ、下部の Ctx は直近 600 件を取得します。残りは Context の **Read more tool output** で取得できます。
 
@@ -138,7 +141,7 @@ Context・Stats の棒グラフ、Agents の時間軸、Trajectory のレーン�
 
 ## ビルド
 
-Apple Silicon の Mac で Xcode 26 以降、Swift 6.2 以降、Rust、リポジトリ指定の Node と pnpm を用意し、依存関係をインストールしたリポジトリのルートで実行します。
+Apple Silicon の Mac で Xcode 27 以降、Swift 6.4 以降、Rust、リポジトリ指定の Node と pnpm を用意し、依存関係をインストールしたリポジトリのルートで実行します。
 
 ```sh
 ./apps/web/r3code/package.sh
@@ -196,13 +199,13 @@ DYLD_LIBRARY_PATH="$PWD/auth/.build/release" MACOSX_DEPLOYMENT_TARGET=14.0 cargo
 | `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `update.ts`, `update.test.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `src/speech/`             | `appleSpeech.ts`, `browserVoiceInput.ts`, `voiceConsent.ts` で R3Code の Apple Speech を接続                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `src/`                    | `index.css`, `branding.ts`, `hostedPairing.ts`, `cloud/dpop.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携                                                                                                                                                                                                                                                                                                                                                            |
-| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `src/updater.rs`, `updater_signing.py`, `icon.swift`, `package.sh`, `src/speech.rs`, `.gitignore`, `README.md`                                                                                                                                                                                                                                                                                                                |
+| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `src/updater.rs`, `updater_signing.py`, `release_tools.py`, `icon.swift`, `package.sh`, `src/speech.rs`, `.gitignore`, `README.md`                                                                                                                                                                                                                                                                                            |
 | `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`, `Sources/Connect/DeviceProof.swift`                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## 表示値の読み方
 
 - コンテキストは `deriveLatestContextWindowSnapshot` の `usedTokens`、`maxTokens`、`usedPercentage`、`remainingTokens`、`autoCompactThreshold` を使用します。詳細は `lastInputTokens`、`lastCachedInputTokens`、`lastOutputTokens`、`lastReasoningOutputTokens` を優先し、対応する通常値、条件の合う `turnTokenUsage` を参照します。キャッシュ率は同じ計測区間の入力を分母にします。
-- 内訳は推定です。合計はハーネスの `tokenUsage.usedTokens` で、直近の圧縮より後の本文を ASCII は 4 文字で約 1 トークン、その他は 1 文字で約 1 トークン、画像は 1 枚 1600 トークンとして数えます。思考は `turnTokenUsage.reasoningTokens`、システム / ツールは「合計から本文を引いた残り」がスレッド内で最も小さい値です。残りは「要約・引き継ぎ・その他」です。本文が合計を超える場合は縮めて表示します。
+- 内訳は推定です。合計はハーネスの `tokenUsage.usedTokens` で、直近の圧縮より後の本文を ASCII は 4 文字で約 1 トークン、その他は 1 文字で約 1 トークン、画像は 1 枚 1600 トークンとして数えます。思考は `turnTokenUsage.reasoningTokens` です。Studio 連携時は各ハーネスのローカルログから `System prompt`・`Tool schemas`・`MCP tools`・`Skills & instructions`・`Hooks`・圧縮保持分を読み取って配分し、未連携時は非圧縮区間の最小残差を `System / Tools`、圧縮後の残差や `afterTokenCount` を `Retained after compaction` に割り当てます。残りは `Other overhead` です。本文が合計を超える場合は縮めて表示します。
 - 累計トークンは、巻き戻していない各ターンの `turnTokenUsage` の合計です。`inputTokens` はキャッシュ分を含むため、非キャッシュ入力は `inputTokens - cachedInputTokens` です。実行中のターンは完了後に加算し、サブエージェント分は含みません。
 - R3Code Studio に接続できるときは、各ハーネスが Mac に残した記録から呼び出しごとのトークン数と時刻を読みます。完了したターンのトークン数は T3 Code の値と比べ、多い方を使います。記録の抜けは値を小さくするだけだからです。
 - Studio に接続できず、使用量も報告されないハーネス（Mistral Vibe、DeepSeek Harness）の完了ターンは、読み込み済みの本文とツール入力から出力だけを推定し、値に `≈` を付けます。入力は数えません。

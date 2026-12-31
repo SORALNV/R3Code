@@ -16,26 +16,27 @@ macOS 版 R3Code が Tailscale のアドレス（`*.ts.net`）で T3 Code に接
 
 1. 表示された HTTPS URL を同じ Tailscale アカウントの端末で開きます。URL は `~/.r3code-studio/url` でも確認できます。
 2. 対応版の R3Code で Analytics → R3Code Studio に URL を貼り、Save を押します。Open でブラウザにダッシュボードを開きます。
-3. macOS 版 R3Code は、表示中のスレッドの速度とトークン数を照会します。Context を開くと記録済みツール出力量も照会します。URL を空にして保存すると連携を解除できます。Studio が停止していても通常の表示と T3 Connect は利用できます。
+3. macOS 版 R3Code は、表示中のスレッドの速度・トークン数・コンテキスト内訳（`/speed`、`/context`）を照会します。Context を開くと記録済みツール出力量（`/counts`）も照会します。URL を空にして保存すると連携を解除できます。Studio が停止していても通常の表示と T3 Connect は利用できます。
 
 ## 記録と表示
 
 - 公式の `~/.t3/userdata/statev2.sqlite` を SQLite の読み取り専用モードで参照します。起動時に過去の記録を取り込み、以後は約5秒ごとに実行中・直近終了分を確認します。公式の内部テーブル構造に依存するため、更新後は記録時刻を確認してください。
 - コンテキストは `tokenUsage` の更新時点を記録します。最新500件を表示します。会話・ツールの推定値は各ターンで観測した本文や入出力から算出します。既に消えた出力、観測の間に失われた情報、非公開のプロンプトは復元できません。
 - 使用量と料金はメインエージェントの `turnTokenUsage` を集計します。料金は完全な記録と `usage-model-rates.json` の該当単価がある分のみ。サブスクリプション、割引、長文単価や特殊なキャッシュ保持料金を反映した請求額ではありません。推定速度は終了済みターンの経過時間から重複を除いてツール等の待ち時間を差し引きます。通信やモデル側の待機も含み得ます。
-- 速度とトークン数は、各ハーネスがこの Mac に残した記録（下表）を読み取り専用で参照します。返すのは件数・トークン数・秒数だけで、本文は返しません。実行中のターンは5秒ごとに読み直し、追記された分だけを読みます。
+- 速度・トークン数・コンテキスト内訳は、各ハーネスがこの Mac に残した記録（下表）を読み取り専用で参照します。返すのは件数・カテゴリ別の推定トークン数・秒数だけで、本文は返しません。実行中のターンは5秒ごとに読み直し、追記された分だけを読みます。
+- コンテキスト内訳（`/context`）は、Claude（`api-request-shape`・`compact_boundary`・各種 attachment）、Codex（`base_instructions`・`additional_tools`・`developer` 指示・`compacted.replacement_history`）、DeepSeek Harness（`system/message`・`request/header.tools`）から `System prompt`・`Tool schemas`・`MCP tools`・`Skills & instructions`・`Hooks`・`Compaction` 保持分を算出します。未対応ハーネスはクライアント側の推定にフォールバックします。
 - 実行中の親・子エージェント、未解決の承認・入力要求、直近24時間の失敗、実行中の連続ツール失敗3件を表示します。新規アラートはホストの macOS に通知します。ブラウザ側はページを開いて許可した場合のみ通知します。OS の設定やバックグラウンド制限により遅延・抑制される場合があります。
 - 横断検索は公式DBに残る会話・ツール入出力から最大50件を返します。検索結果には機密情報が含まれ得ます。画面共有時はご注意ください。
 
-| ハーネス         | 参照する記録                                                          | 出力中の速度                                            |
-| ---------------- | --------------------------------------------------------------------- | ------------------------------------------------------- |
-| Claude           | `~/.t3/userdata/logs/provider/`、`~/.claude/projects/`                | あり。T3 のログが消えた古いターンは出力までの待ちが不明 |
-| OpenCode         | `~/.local/share/opencode/opencode.db`                                 | あり                                                    |
-| Antigravity      | `~/.t3/userdata/providers/antigravity/` または `~/.gemini/` の会話 DB | あり。一度にまとめて届いた応答は除外                    |
-| DeepSeek Harness | `~/.dsh/sessions/`                                                    | あり                                                    |
-| Codex            | `~/.codex/sessions/`、`~/.codex/archived_sessions/`                   | なし（トークン数のみ）                                  |
-| Mistral Vibe     | `~/.vibe/logs/session/unified/`                                       | なし（トークン数のみ）。Vibe が消した古い記録は対象外   |
-| Pi               | `~/.pi/agent/sessions/`                                               | なし（トークン数のみ）。実際のセッションでは未確認      |
+| ハーネス         | 参照する記録                                                          | 出力中の速度                                            | コンテキスト内訳（`/context`）                             |
+| ---------------- | --------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
+| Claude           | `~/.t3/userdata/logs/provider/`、`~/.claude/projects/`                | あり。T3 のログが消えた古いターンは出力までの待ちが不明 | あり（System / Tools / MCP / Skills・指示 / Hooks / 圧縮） |
+| OpenCode         | `~/.local/share/opencode/opencode.db`                                 | あり                                                    | クライアント推定にフォールバック                           |
+| Antigravity      | `~/.t3/userdata/providers/antigravity/` または `~/.gemini/` の会話 DB | あり。一度にまとめて届いた応答は除外                    | クライアント推定にフォールバック                           |
+| DeepSeek Harness | `~/.dsh/sessions/`                                                    | あり                                                    | あり（System / Tools / MCP）                               |
+| Codex            | `~/.codex/sessions/`、`~/.codex/archived_sessions/`                   | なし（トークン数のみ）                                  | あり（System / Tools / MCP / 指示 / 圧縮）                 |
+| Mistral Vibe     | `~/.vibe/logs/session/unified/`                                       | なし（トークン数のみ）。Vibe が消した古い記録は対象外   | クライアント推定にフォールバック                           |
+| Pi               | `~/.pi/agent/sessions/`                                               | なし（トークン数のみ）。実際のセッションでは未確認      | クライアント推定にフォールバック                           |
 
 これらは各ハーネスの内部形式なので、更新で変わると該当するハーネスだけ従来の概算に戻ります。Python 3.13 以前では DeepSeek Harness と圧縮された Codex の記録を読むために `zstd` コマンドも必要です。
 
