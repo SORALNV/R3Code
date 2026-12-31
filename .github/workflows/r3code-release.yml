@@ -1,0 +1,248 @@
+name: R3Code Release
+
+# Every push to main that changes the R3Code app is built, signed, and published
+# as a GitHub Release. The version patch is bumped automatically when needed so
+# the in-app updater sees the new release. Commits with [skip release] in the
+# subject skip this workflow.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Release even when no R3Code files changed
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: r3code-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish R3Code
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip release]') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      GIT_TERMINAL_PROMPT: "0"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      # This repository is public, so Git needs no credentials. checkout's
+      # credential cleanup runs submodule foreach even with submodules disabled,
+      # which fails on the orphaned gitlinks in our vendored .repos tree.
+      - name: Checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin main
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout -B main FETCH_HEAD
+
+      - name: Decide release
+        id: decide
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          current="$(python3 apps/web/r3code/release_tools.py version)"
+          latest_tag="$(
+            gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName \
+              --jq '.[].tagName' |
+              python3 apps/web/r3code/release_tools.py latest-tag
+          )"
+
+          relevant=false
+          if [[ -z "$latest_tag" ]]; then
+            relevant=true
+          else
+            changed="$(
+              gh api "repos/${GITHUB_REPOSITORY}/compare/${latest_tag}...${GITHUB_SHA}" \
+                --jq '.files[].filename' 2>/dev/null || true
+            )"
+            if grep -Eq '^(apps/web/|packages/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$|\.env\.example$|native/apple-speech/|apps/desktop/scripts/build-apple-speech\.mjs$)' <<<"$changed"; then
+              relevant=true
+            fi
+          fi
+
+          next="$(python3 apps/web/r3code/release_tools.py next-version --latest "${latest_tag#r3code-v}")"
+          should_release=false
+          if [[ "$FORCE" == "true" || "$next" != "$current" || "$relevant" == "true" ]]; then
+            should_release=true
+          fi
+
+          if [[ "$should_release" != "true" ]]; then
+            echo "No R3Code changes since ${latest_tag:-the previous release}; skipping."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          version="$current"
+          if [[ "$next" != "$current" ]]; then
+            version="$next"
+            python3 apps/web/r3code/release_tools.py bump --version "$version"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add \
+              apps/web/r3code/tauri.conf.json \
+              apps/web/r3code/Cargo.toml \
+              apps/web/r3code/Cargo.lock \
+              apps/web/r3code/package.sh
+            git commit -m "chore(r3code): release v${version} [skip release]"
+            remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            if ! git push "$remote" HEAD:main; then
+              git fetch --no-tags --depth=1 origin main
+              git rebase FETCH_HEAD
+              git push "$remote" HEAD:main
+            fi
+          fi
+
+          head_sha="$(git rev-parse HEAD)"
+          {
+            echo "release=true"
+            echo "version=$version"
+            echo "head_sha=$head_sha"
+            echo "latest_tag=$latest_tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing R3Code ${version} from ${head_sha}"
+
+      - name: Write release notes
+        if: steps.decide.outputs.release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_TAG: ${{ steps.decide.outputs.latest_tag }}
+          HEAD_SHA: ${{ steps.decide.outputs.head_sha }}
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BASE_TAG" ]]; then
+            gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_TAG}...${HEAD_SHA}" \
+              --jq '.commits[] | .commit.message | split("\n")[0]' > "$RUNNER_TEMP/r3code-messages.txt" 2>/dev/null || : > "$RUNNER_TEMP/r3code-messages.txt"
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/commits?sha=${HEAD_SHA}&per_page=30" \
+              --jq '.[] | .commit.message | split("\n")[0]' > "$RUNNER_TEMP/r3code-messages.txt"
+          fi
+          python3 - "$RUNNER_TEMP/r3code-messages.txt" "$RUNNER_TEMP/r3code-notes.md" "$VERSION" <<'PY'
+          import pathlib, sys
+          source, target, version = sys.argv[1:]
+          seen = set()
+          items = []
+          for line in pathlib.Path(source).read_text(encoding="utf-8").splitlines():
+              subject = line.strip()
+              if not subject or subject in seen:
+                  continue
+              if subject.startswith("chore(r3code): release ") or "[skip release]" in subject:
+                  continue
+              if subject.startswith("Merge "):
+                  continue
+              seen.add(subject)
+              items.append(f"- {subject}")
+          if not items:
+              items.append(f"- R3Code {version}")
+          pathlib.Path(target).write_text("\n".join(items) + "\n", encoding="utf-8")
+          PY
+          cat "$RUNNER_TEMP/r3code-notes.md"
+
+      - name: Setup Vite+
+        if: steps.decide.outputs.release == 'true'
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - name: Install workspace dependencies
+        if: steps.decide.outputs.release == 'true'
+        run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      - name: Setup Rust
+        if: steps.decide.outputs.release == 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+
+      - name: Write updater signing key
+        if: steps.decide.outputs.release == 'true'
+        shell: bash
+        env:
+          UPDATER_KEY: ${{ secrets.R3CODE_UPDATER_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$UPDATER_KEY" ]]; then
+            echo "::error::R3CODE_UPDATER_KEY secret is missing"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$UPDATER_KEY" > "$RUNNER_TEMP/r3code-updater.pem"
+          echo "R3CODE_UPDATER_KEY=$RUNNER_TEMP/r3code-updater.pem" >> "$GITHUB_ENV"
+
+      - name: Build web frontend
+        if: steps.decide.outputs.release == 'true'
+        env:
+          T3CODE_WEB_SOURCEMAP: "0"
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: SORALNV/R3Code
+        run: vp run --filter @t3tools/web build
+
+      - name: Build and sign R3Code
+        if: steps.decide.outputs.release == 'true'
+        shell: bash
+        env:
+          R3CODE_RELEASE_NOTES_FILE: ${{ runner.temp }}/r3code-notes.md
+        run: ./apps/web/r3code/package.sh "$GITHUB_WORKSPACE/apps/web/dist"
+
+      - name: Publish GitHub release
+        if: steps.decide.outputs.release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.decide.outputs.version }}
+          HEAD_SHA: ${{ steps.decide.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          tag="r3code-v${VERSION}"
+          bundle="apps/web/r3code/target/bundle"
+          dmg="$bundle/R3Code.dmg"
+          archive="$bundle/R3Code.app.tar.gz"
+          signature="$bundle/R3Code.app.tar.gz.sig"
+          manifest="$bundle/latest.json"
+          for asset in "$dmg" "$archive" "$signature" "$manifest"; do
+            test -s "$asset"
+          done
+          sha_dmg="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
+          sha_archive="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
+          body="$RUNNER_TEMP/r3code-release-body.md"
+          {
+            cat "$RUNNER_TEMP/r3code-notes.md"
+            cat <<EOF
+
+          ## ダウンロードとインストール
+
+          下の **R3Code.dmg** を開き、R3CodeをApplicationsにドラッグしてください。このビルドはアドホック署名版で、Appleの公証は受けていません。
+
+          0.2.7 以降のアプリは、サイドバー下部の更新ボタンから更新できます。0.2.6 以前からは自動更新できないため、この版を手動で入れてください。
+
+          [使い方](https://github.com/${GITHUB_REPOSITORY}/blob/${tag}/apps/web/r3code/README.md)
+
+          R3Code.dmg SHA-256 \`${sha_dmg}\`
+          R3Code.app.tar.gz SHA-256 \`${sha_archive}\`
+          EOF
+          } > "$body"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$dmg" "$archive" "$signature" "$manifest" -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" -R "$GITHUB_REPOSITORY" --title "R3Code ${VERSION}" --notes-file "$body" --latest
+          else
+            gh release create "$tag" "$dmg" "$archive" "$signature" "$manifest" \
+              -R "$GITHUB_REPOSITORY" --target "$HEAD_SHA" \
+              --title "R3Code ${VERSION}" --notes-file "$body" --latest
+          fi
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json url,isDraft,assets \
+            --jq '.url, .isDraft, (.assets[] | .name)'

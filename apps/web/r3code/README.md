@@ -166,6 +166,14 @@ R3CODE_RELEASE_NOTES_FILE=notes.md ./apps/web/r3code/package.sh
 
 公開時は `R3Code.dmg`、`R3Code.app.tar.gz`、`R3Code.app.tar.gz.sig`、`latest.json` を同じ Release に添付します。アプリは `https://github.com/SORALNV/R3Code/releases/latest/download/latest.json` を参照します。既存の 0.2.6 以前には自動更新の仕組みがないため、0.2.7 は手動で一度入れ替える必要があります。
 
+### 自動リリース
+
+`main` へ push すると [`.github/workflows/r3code-release.yml`](../../../.github/workflows/r3code-release.yml) が動きます。R3Code または Web アプリに影響する変更があるときは、パッチ版番号を自動で上げて `chore(r3code): release vX.Y.Z [skip release]` を push し、macOS arm64 ランナーでビルド・署名・GitHub Release の更新まで行います。リリースノートは前回の `r3code-v*` リリースからのコミット件名です。
+
+- ドキュメントや CI だけの変更でリリースしたくないときは、コミット件名に `[skip release]` を入れます。
+- 署名鍵は GitHub Actions の `R3CODE_UPDATER_KEY` シークレットに保存します。
+- 手動でビルドや再リリースをしたいときは Actions の **R3Code Release** を `workflow_dispatch` で実行します（`force` で変更がなくてもリリース）。
+
 ## 検証
 
 ```sh

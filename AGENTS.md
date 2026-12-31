@@ -158,3 +158,10 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+## R3Code fork workflow
+
+- Commit R3Code work in small, focused commits as it progresses. When the task is complete and its tests pass, push `main`.
+- Pushing `main` triggers `.github/workflows/r3code-release.yml`. It auto-bumps the R3Code patch version when needed, builds and signs the macOS app, and updates the GitHub Release (`r3code-vX.Y.Z`) with `R3Code.dmg`, `R3Code.app.tar.gz`, its signature, and `latest.json`. Do not manually create a release unless the workflow failed or the user asked.
+- Add `[skip release]` to the commit subject only for changes that should not ship an R3Code build (for example docs or CI-only edits).
+- The updater signing key lives outside the repository at `~/.config/r3code/updater/minisign.pem` and in the `R3CODE_UPDATER_KEY` GitHub Actions secret. Never commit the private key.
