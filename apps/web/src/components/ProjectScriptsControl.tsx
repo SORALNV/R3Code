@@ -16,6 +16,7 @@ import React, { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 
 import { commandForProjectScript, primaryProjectScript } from "~/projectScripts";
+import { projectScriptImportInput } from "~/projectScriptImport";
 import { textDirection } from "~/textDirection";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { serverEnvironment } from "~/state/server";
@@ -30,6 +31,7 @@ import {
   type ProjectScriptSubmit,
   type ProjectScriptEditorRequest,
 } from "./projectScriptEditor";
+import { ProjectScriptImportReviewDialog } from "./ProjectScriptImportReviewDialog";
 import { Button } from "./ui/button";
 import { Group, GroupSeparator } from "./ui/group";
 import {
@@ -106,6 +108,7 @@ export default function ProjectScriptsControl({
     setActionsMenuOpen(menus);
   };
   const [editorRequest, setEditorRequest] = useState<ProjectScriptEditorRequest | null>(null);
+  const [importReview, setImportReview] = useState<ReadonlyArray<T3ProjectFileScript> | null>(null);
   const editorRequestIdRef = React.useRef(0);
 
   const primaryScript =
@@ -139,22 +142,15 @@ export default function ProjectScriptsControl({
       ? onAddScript(input, onActionCreated)
       : onUpdateScript(scriptId, input, retryingCreation);
 
-  const importFileScript = async (fileScript: T3ProjectFileScript) => {
+  const importFileScript = async (fileScript: T3ProjectFileScript): Promise<boolean> => {
     const requestId = ++editorRequestIdRef.current;
-    const payload: NewProjectScriptInput = {
-      name: fileScript.name,
-      command: fileScript.command,
-      icon: fileScript.icon ?? "play",
-      runOnWorktreeCreate: fileScript.runOnWorktreeCreate ?? false,
-      waitForSetup: fileScript.runOnWorktreeCreate === true && fileScript.async === false,
-      runOnSettle: fileScript.runOnSettle ?? false,
-      stopOnSettle: fileScript.stopOnSettle ?? false,
-      ...(readEnvironmentScope(environmentId, AuthSettingsWriteScope) ? { keybinding: null } : {}),
-      previewUrl: fileScript.previewUrl ?? null,
-      autoOpenPreview: fileScript.previewUrl ? (fileScript.autoOpenPreview ?? false) : false,
-    };
+    const payload = projectScriptImportInput(
+      fileScript,
+      readEnvironmentScope(environmentId, AuthSettingsWriteScope) ? null : undefined,
+    );
     const result = await onAddScript(payload);
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    if (result._tag !== "Failure") return true;
+    if (isAtomCommandInterrupted(result)) return false;
 
     const message = thrownErrorMessage(squashAtomCommandFailure(result), messages);
     if (requestId !== editorRequestIdRef.current) {
@@ -165,13 +161,32 @@ export default function ProjectScriptsControl({
           ...(message ? { description: message } : {}),
         }),
       );
-      return;
+      return false;
     }
     setEditorRequest({
       scriptId: null,
       initial: payload,
       error: message ?? gt`Failed to import action.`,
     });
+    return false;
+  };
+
+  const importFileScripts = async (scriptsToImport: ReadonlyArray<T3ProjectFileScript>) => {
+    for (const fileScript of scriptsToImport) {
+      if (!(await importFileScript(fileScript))) break;
+    }
+  };
+
+  const openImportReview = (scriptsToImport: ReadonlyArray<T3ProjectFileScript>) => {
+    setActionsMenuOpen({ scripts: false, imports: false });
+    setImportReview(scriptsToImport);
+  };
+
+  const confirmImportReview = () => {
+    if (importReview === null) return;
+    const scriptsToImport = importReview;
+    setImportReview(null);
+    void importFileScripts(scriptsToImport);
   };
 
   const importMenuItems = importableScripts.length > 0 && (
@@ -186,7 +201,7 @@ export default function ProjectScriptsControl({
         {importableScripts.map((fileScript) => (
           <MenuItem
             key={`${fileScript.name} ${fileScript.command}`}
-            onClick={() => void importFileScript(fileScript)}
+            onClick={() => openImportReview([fileScript])}
           >
             <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4" />
             <MenuItemLabel dir={textDirection(fileScript.name)}>{fileScript.name}</MenuItemLabel>
@@ -199,6 +214,17 @@ export default function ProjectScriptsControl({
           </MenuItem>
         ))}
       </MenuGroup>
+      {importableScripts.length > 1 && (
+        <>
+          <MenuSeparator />
+          <MenuItem onClick={() => openImportReview(importableScripts)}>
+            <DownloadIcon className="size-4" />
+            <MenuItemLabel>
+              {gt`Import all ${{ count: importableScripts.length }} from t3.json`}
+            </MenuItemLabel>
+          </MenuItem>
+        </>
+      )}
     </>
   );
 
@@ -445,6 +471,12 @@ export default function ProjectScriptsControl({
           </span>
         </SharedTooltipTrigger>
       )}
+
+      <ProjectScriptImportReviewDialog
+        scripts={importReview}
+        onConfirm={confirmImportReview}
+        onCancel={() => setImportReview(null)}
+      />
 
       <ProjectScriptEditorDialog
         environmentId={environmentId}

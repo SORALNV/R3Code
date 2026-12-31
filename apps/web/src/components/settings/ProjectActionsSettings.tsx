@@ -10,10 +10,11 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, PlusIcon } from "lucide-react";
 import { useMessages, T, useGT } from "gt-react";
 import { useState } from "react";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
+import { projectScriptImportInput } from "../../projectScriptImport";
 import { textDirection } from "../../textDirection";
 import { useEnvironments } from "../../state/environments";
 import {
@@ -21,9 +22,9 @@ import {
   editorRequestForScript,
   ProjectScriptEditorDialog,
   ScriptIcon,
-  type NewProjectScriptInput,
   type ProjectScriptEditorRequest,
 } from "../projectScriptEditor";
+import { ProjectScriptImportReviewDialog } from "../ProjectScriptImportReviewDialog";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -63,7 +64,8 @@ export function ProjectActionsSettings() {
   );
   const canWriteSettings = useScopedSettingsWriteAllowed();
   const [request, setRequest] = useState<ProjectScriptEditorRequest | null>(null);
-  const { saving, persist, submit } = useProjectScriptSettings(
+  const [importReview, setImportReview] = useState<ReadonlyArray<T3ProjectFileScript> | null>(null);
+  const { saving, persist, submit, importScripts } = useProjectScriptSettings(
     targets.flatMap((candidate) => {
       const environment = environments.find(
         (entry) => entry.environmentId === candidate.environmentId,
@@ -95,18 +97,7 @@ export function ProjectActionsSettings() {
       ),
   );
   const importFileScript = async (fileScript: T3ProjectFileScript) => {
-    const payload: NewProjectScriptInput = {
-      name: fileScript.name,
-      command: fileScript.command,
-      icon: fileScript.icon ?? "play",
-      runOnWorktreeCreate: fileScript.runOnWorktreeCreate ?? false,
-      waitForSetup: fileScript.runOnWorktreeCreate === true && fileScript.async === false,
-      runOnSettle: fileScript.runOnSettle ?? false,
-      stopOnSettle: fileScript.stopOnSettle ?? false,
-      keybinding: null,
-      previewUrl: fileScript.previewUrl ?? null,
-      autoOpenPreview: fileScript.previewUrl ? (fileScript.autoOpenPreview ?? false) : false,
-    };
+    const payload = projectScriptImportInput(fileScript, null);
     let createdScriptId: string | undefined;
     const result = await submit(null, payload, (id) => {
       createdScriptId = id;
@@ -122,6 +113,21 @@ export function ProjectActionsSettings() {
             ? (thrownErrorMessage(error, m) ?? error.message)
             : gt`Failed to import action.`,
       });
+    }
+  };
+
+  const openImportReview = (scriptsToImport: ReadonlyArray<T3ProjectFileScript>) => {
+    setImportReview(scriptsToImport);
+  };
+
+  const confirmImportReview = () => {
+    if (importReview === null) return;
+    const scriptsToImport = importReview;
+    setImportReview(null);
+    if (scriptsToImport.length === 1 && scriptsToImport[0]) {
+      void importFileScript(scriptsToImport[0]);
+    } else {
+      void importScripts(scriptsToImport.map((script) => projectScriptImportInput(script, null)));
     }
   };
 
@@ -160,7 +166,7 @@ export function ProjectActionsSettings() {
           {importableScripts.map((fileScript) => (
             <MenuItem
               key={`${fileScript.name} ${fileScript.command}`}
-              onClick={() => void importFileScript(fileScript)}
+              onClick={() => openImportReview([fileScript])}
             >
               <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
               <div className="min-w-0 flex-1">
@@ -174,6 +180,22 @@ export function ProjectActionsSettings() {
               </div>
             </MenuItem>
           ))}
+          {importableScripts.length > 1 && (
+            <>
+              <MenuSeparator />
+              <MenuItem onClick={() => openImportReview(importableScripts)}>
+                <DownloadIcon className="size-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="w-fit max-w-full truncate font-medium">
+                    {gt`Import all ${{ count: importableScripts.length }} scripts`}
+                  </div>
+                  <div className="truncate text-muted-foreground">
+                    <T>Review every command before importing</T>
+                  </div>
+                </div>
+              </MenuItem>
+            </>
+          )}
         </MenuPopup>
       </Menu>
     ) : null;
@@ -243,6 +265,11 @@ export function ProjectActionsSettings() {
           className="text-warning"
         />
       ) : null}
+      <ProjectScriptImportReviewDialog
+        scripts={importReview}
+        onConfirm={confirmImportReview}
+        onCancel={() => setImportReview(null)}
+      />
       {target && (
         <ProjectScriptEditorDialog
           environmentId={target.environmentId}

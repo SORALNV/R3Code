@@ -192,25 +192,43 @@ export function useProjectScriptSettings(
     return AsyncResult.success(undefined);
   }
 
+  const existingScriptIds = () => [
+    ...projects.flatMap((project) => project.scripts.map((script) => script.id)),
+    ...targets.flatMap(({ settings, project }) =>
+      [
+        ...settings.defaultProjectScripts,
+        ...Object.values(settings.projectSettingsOverrides).flatMap(
+          (entry) => entry.defaultProjectScripts ?? [],
+        ),
+        ...(project?.scripts ?? []),
+      ].map((script) => script.id),
+    ),
+  ];
+
+  function importScripts(inputs: readonly NewProjectScriptInput[]) {
+    const ids = new Set(existingScriptIds());
+    const additions = inputs.map((input) => {
+      const id = nextProjectScriptId(input.name, ids);
+      ids.add(id);
+      return { input, script: buildProjectScript(id, input) };
+    });
+    // One patch per target: repeated submit calls would each start with the same snapshot.
+    return persist((current) => {
+      let scripts = [...current];
+      for (const { input, script } of additions) {
+        scripts = [...scripts.map((prior) => releaseClaimedRoles(prior, input)), script];
+      }
+      return scripts;
+    });
+  }
+
   function submit(
     scriptId: string | null,
     input: NewProjectScriptInput,
     onActionCreated?: (scriptId: string) => void,
     retryingCreation = false,
   ) {
-    const existingIds = [
-      ...projects.flatMap((project) => project.scripts.map((script) => script.id)),
-      ...targets.flatMap(({ settings, project }) =>
-        [
-          ...settings.defaultProjectScripts,
-          ...Object.values(settings.projectSettingsOverrides).flatMap(
-            (entry) => entry.defaultProjectScripts ?? [],
-          ),
-          ...(project?.scripts ?? []),
-        ].map((script) => script.id),
-      ),
-    ];
-    const id = scriptId ?? nextProjectScriptId(input.name, existingIds);
+    const id = scriptId ?? nextProjectScriptId(input.name, existingScriptIds());
     const next = buildProjectScript(id, input);
     const creating = scriptId === null || retryingCreation;
     // Another window may have deleted the action since the editor opened.
@@ -246,5 +264,5 @@ export function useProjectScriptSettings(
     );
   }
 
-  return { saving, persist, submit };
+  return { saving, persist, submit, importScripts };
 }
