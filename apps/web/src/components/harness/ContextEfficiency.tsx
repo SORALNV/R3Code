@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { Button } from "../ui/button";
 import type { ContextCall, ContextPoint } from "./contextModel";
 import { efficiency } from "./efficiency";
@@ -99,7 +100,7 @@ export function Growth({
         >
           <span className="font-mono">{c.name}</span>
           <span className="flex-1 truncate text-muted-foreground">
-            {callSummary(c.item).slice(0, 200)}
+            {maskCredentials(callSummary(c.item)).slice(0, 200)}
           </span>
           <span>{compact(c.call + c.result)} tok</span> ↗
         </button>

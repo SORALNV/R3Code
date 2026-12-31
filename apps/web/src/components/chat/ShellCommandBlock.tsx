@@ -7,6 +7,7 @@ import { Suspense, use, useId, useState, type ReactNode } from "react";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { observeResize } from "../../lib/observeResize";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "../../lib/utils";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { InlineButton } from "../ui/button";
@@ -105,7 +106,7 @@ export function ShellCommandBlock({
   children: ReactNode;
 }) {
   const m = useMessages();
-  const code = withVisibleControlCharacters(command?.trim() ?? "");
+  const code = withVisibleControlCharacters(maskCredentials(command?.trim() ?? ""));
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-code text-(length:--font-size-code,var(--text-xs)) select-text">
       {code || status ? (

@@ -1,3 +1,4 @@
+import { maskCredentials } from "~/lib/credentialMasking";
 import type { EventData } from "./trajectory";
 
 export type ExportEvent = EventData & { turn: number; role: string };
@@ -42,6 +43,7 @@ const defaults = { redact: true };
 function redactText(text: string, masks: Masks = defaults): string {
   let out = (masks.hideHome ?? masks.redact) ? text.replace(HOME_PATH, "~") : text;
   if (masks.redact) {
+    out = maskCredentials(out);
     for (const pattern of SECRET_VALUE_PATTERNS) out = out.replace(pattern, REDACTED);
     out = out.replace(EMBEDDED_SECRET, (_match, key: string) => `${key}${REDACTED}`);
   }

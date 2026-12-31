@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useTimelineVisibleTurnItems } from "~/state/entities";
@@ -217,7 +218,7 @@ function Agent({
   const { agent, depth } = row;
   const status = orchestrationV2SubagentDisplayStatus(agent);
   const title = formatSubagentDisplayTitle(
-    agent.title?.trim() || agent.prompt.trim().split("\n", 1)[0] || gt`Agent`,
+    maskCredentials(agent.title?.trim() || agent.prompt.trim().split("\n", 1)[0] || gt`Agent`),
   );
   const model = agent.executedModel ?? agent.model ?? agent.modelSelection?.model;
   const info = useSourceInfo(row.thread.environmentId);
@@ -281,7 +282,7 @@ function Body({ label, text }: { label: string; text: string }) {
         className="max-h-60 overflow-auto rounded-md border border-border bg-card p-2 font-mono whitespace-pre-wrap wrap-break-word"
         dir="auto"
       >
-        {text}
+        {maskCredentials(text)}
       </pre>
     </div>
   );

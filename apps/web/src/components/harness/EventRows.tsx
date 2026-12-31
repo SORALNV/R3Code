@@ -8,6 +8,7 @@ import type { OrchestrationV2TurnItem as Item } from "@t3tools/contracts/orchest
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 import { useTurnItemDetail } from "~/state/queries";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { missingValue, type Entry, type EventData, type Role, stringify } from "./trajectory";
@@ -65,9 +66,15 @@ export const Block = memo(function Block({
           <div className="font-mono">
             {data.name || role} · {data.status} · {durationText(data.durationMs)}
           </div>
-          <div className="line-clamp-3">{preview(data.text || data.payload || data.result)}</div>
+          <div className="line-clamp-3">
+            {preview(
+              role === "USER"
+                ? data.text || data.payload || data.result
+                : maskCredentials(data.text || data.payload || data.result),
+            )}
+          </div>
           {phase && <div className="text-muted-foreground">{phase}</div>}
-          {warning && <div className="text-warning-foreground">{warning}</div>}
+          {warning && <div className="text-warning-foreground">{maskCredentials(warning)}</div>}
         </div>
       </TooltipPopup>
     </Tooltip>
@@ -95,7 +102,13 @@ function LoadDetail({ row, environmentId, onLoad }: DetailProps) {
   }, [item, row, onLoad]);
   return (
     <span className="text-muted-foreground">
-      {detail.isPending ? gt`Loading…` : detail.error || (!item ? gt`Detail unavailable` : null)}
+      {detail.isPending
+        ? gt`Loading…`
+        : detail.error
+          ? maskCredentials(detail.error)
+          : !item
+            ? gt`Detail unavailable`
+            : null}
     </span>
   );
 }
@@ -187,9 +200,11 @@ export const EventRow = memo(function EventRow({
             <>
               <span className="max-w-[23%] truncate font-mono font-medium">{data.name}</span>
               <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                {preview(data.payload)}
+                {preview(maskCredentials(data.payload))}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono">{preview(data.result)}</span>
+              <span className="min-w-0 flex-1 truncate font-mono">
+                {preview(maskCredentials(data.result))}
+              </span>
             </>
           ) : (
             <span
@@ -198,17 +213,19 @@ export const EventRow = memo(function EventRow({
                 role === "THINKING" && "text-muted-foreground italic",
               )}
             >
-              {preview(data.text) || missingValue}
+              {preview(role === "USER" ? data.text : maskCredentials(data.text)) || missingValue}
             </span>
           )}
           {warning && (
             <Tooltip>
               <TooltipTrigger
-                render={<span role="img" aria-label={warning} className="shrink-0" />}
+                render={
+                  <span role="img" aria-label={maskCredentials(warning)} className="shrink-0" />
+                }
               >
                 <TriangleAlertIcon className="size-3.5 text-warning-foreground" />
               </TooltipTrigger>
-              <TooltipPopup>{warning}</TooltipPopup>
+              <TooltipPopup>{maskCredentials(warning)}</TooltipPopup>
             </Tooltip>
           )}
           <span
@@ -225,25 +242,31 @@ export const EventRow = memo(function EventRow({
         </button>
         {expanded && (
           <div className="space-y-3 bg-muted/25 p-3">
-            {warning && <p className="text-warning-foreground">{warning}</p>}
+            {warning && <p className="text-warning-foreground">{maskCredentials(warning)}</p>}
             {turnItemNeedsDetailFetch(row.item) && item === row.item && (
               <LoadDetail row={row} environmentId={environmentId} onLoad={onLoad} />
             )}
             {tool ? (
               <>
                 {item.type === "file_change" && <TrajectoryDiff item={item} />}
-                <Detail label={gt`Payload`} value={stringify(data.payload, true)} />
+                <Detail
+                  label={gt`Payload`}
+                  value={maskCredentials(stringify(data.payload, true))}
+                />
                 <Detail
                   label={
                     data.exitCode == null
                       ? gt`Result`
                       : gt`Result · exit ${{ code: data.exitCode }}`
                   }
-                  value={stringify(data.result, true)}
+                  value={maskCredentials(stringify(data.result, true))}
                 />
               </>
             ) : (
-              <Detail label={role} value={data.text} />
+              <Detail
+                label={role}
+                value={role === "USER" ? data.text : maskCredentials(data.text)}
+              />
             )}
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
               <span>{gt`Timing`}</span>

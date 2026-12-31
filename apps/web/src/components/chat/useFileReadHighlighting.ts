@@ -1,4 +1,5 @@
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
+import { maskCredentials } from "~/lib/credentialMasking";
 import type { DiffsStreamTokenizer, ThemedToken } from "@pierre/diffs";
 import type { FileReadExcerpt } from "@t3tools/client-runtime/work-log/item-detail";
 import { startTransition, useState } from "react";
@@ -25,7 +26,8 @@ export function useFileReadHighlighting(excerpt: FileReadExcerpt) {
     const language = getFiletypeFromFileName(excerpt.path);
     if (!root || language === "text") return;
 
-    const source = excerpt.lines;
+    const source =
+      excerpt.lines.length === 0 ? [] : maskCredentials(excerpt.lines.join("\n")).split("\n");
     const chunkSize = FILE_READ_HIGHLIGHT_CHUNK_SIZE;
     const chunks: FileReadHighlightedChunk[] = [];
     let lineCount = 0;

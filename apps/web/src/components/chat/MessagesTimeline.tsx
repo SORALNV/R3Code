@@ -133,6 +133,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -2054,7 +2055,7 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
         ) : null}
         {props.error !== null ? (
           <p role="status" className="wrap-anywhere text-center text-muted-foreground text-xs">
-            {threadErrorText(props.error, messages)}
+            {maskCredentials(threadErrorText(props.error, messages))}
           </p>
         ) : null}
       </div>
@@ -2313,11 +2314,13 @@ function ContextCompactionTimelineRow({
         : row.title
       : row.label;
   const Icon = row.failed ? CircleAlertIcon : Minimize2Icon;
+  const displayLabel = maskCredentials(label);
+  const displayFailure = row.failure ? maskCredentials(row.failure) : null;
   const content = (
     <>
       {row.tokenCounts ? (
         <>
-          {row.title ?? <T>Context compacted</T>}{" "}
+          {row.title ? maskCredentials(row.title) : <T>Context compacted</T>}{" "}
           <span className="ml-1 text-muted-foreground text-xs tabular-nums">
             <T>
               (<Var>{row.tokenCounts.before}</Var>
@@ -2330,12 +2333,12 @@ function ContextCompactionTimelineRow({
           </span>
         </>
       ) : (
-        label
+        displayLabel
       )}
-      {row.failure ? (
+      {displayFailure ? (
         <span className="opacity-80">
           {" · "}
-          <span className="select-text!">{row.failure}</span>
+          <span className="select-text!">{displayFailure}</span>
         </span>
       ) : null}
     </>
@@ -2362,7 +2365,7 @@ function ContextCompactionTimelineRow({
   return (
     <div
       role="separator"
-      aria-label={row.failure ? `${label}: ${row.failure}` : label}
+      aria-label={displayFailure ? `${displayLabel}: ${displayFailure}` : displayLabel}
       className="py-1"
     >
       <div

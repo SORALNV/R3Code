@@ -7,6 +7,7 @@ import {
 import { msg, T, useMessages, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -96,7 +97,9 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         )}
       </div>
       {approval.reason ? (
-        <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
+        <p className="text-muted-foreground select-text wrap-anywhere">
+          {maskCredentials(approval.reason)}
+        </p>
       ) : null}
       {canRespond ? (
         onRespondToApproval ? (

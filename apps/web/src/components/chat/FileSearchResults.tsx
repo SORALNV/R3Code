@@ -4,6 +4,7 @@ import { splitSearchText, type SearchRange } from "@t3tools/shared/paletteSearch
 import { useGT, plural, part as gtPart } from "gt-react";
 
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "../../lib/utils";
 import {
   FileToolResultPath,
@@ -104,17 +105,20 @@ export function FileSearchResults(props: {
   readonly workspaceRoot: string | undefined;
 }) {
   const gt = useGT();
+  const results = props.results.map((result) =>
+    result.preview === undefined ? result : { ...result, preview: maskCredentials(result.preview) },
+  );
   // Formatting can give config.py and demo/config.py the same label in a workspace named demo.
   // Show the original file names only for groups whose labels collide.
   const labelCounts = new Map<string, number>();
-  const groups = groupFileSearchResults(props.results).map((group) => {
+  const groups = groupFileSearchResults(results).map((group) => {
     const label = formatWorkspaceRelativePath(group.fileName, props.workspaceRoot);
     labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
     return { ...group, label };
   });
   const displayPath = (group: (typeof groups)[number]) =>
     labelCounts.get(group.label) === 1 ? group.label : group.fileName;
-  if (props.results.every((result) => result.line === undefined && !result.preview?.trim())) {
+  if (results.every((result) => result.line === undefined && !result.preview?.trim())) {
     return (
       <ul className={cn("list-none", resultsClassName)}>
         {groups.map((group) => (
@@ -128,7 +132,7 @@ export function FileSearchResults(props: {
 
   const matcher = patternMatcher(
     props.pattern,
-    props.results.flatMap((result) => (result.line === undefined ? [] : [result.preview ?? ""])),
+    results.flatMap((result) => (result.line === undefined ? [] : [result.preview ?? ""])),
   );
   return (
     <div

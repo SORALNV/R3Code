@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
-import { commands, userEvent } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { environmentThreadDetails } from "../../state/threads";
@@ -24,7 +24,7 @@ it("virtualizes a long thread, folds reads, reveals a jump target and shows a di
         ? {
             type: "file_change",
             fileName: `file-${i}.ts`,
-            diffStr: `--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old-${i}\n+new-${i}\n`,
+            diffStr: `--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old-${i}\n+new-${i}\n+FIREWORKS_API_KEY=test-secret-987654321\n`,
           }
         : { toolName: "Read", input: { path: `p-${i}` } }),
     },
@@ -56,6 +56,10 @@ it("virtualizes a long thread, folds reads, reveals a jump target and shows a di
   await expect.poll(() => row("item-29")).not.toBeNull();
   await userEvent.click(row("item-29")!.querySelector("button")!);
   await expect.element(screen.getByText("+new-29")).toBeVisible();
+  expect(row("item-29")!.textContent).not.toContain("test-secret-987654321");
+  await expect
+    .element(screen.getByText("+FIREWORKS_API_KEY=[redacted]", { exact: true }))
+    .toBeVisible();
 });
 
 it("drags the time thumb across idle time without snapping it to the nearest event", async () => {
@@ -156,4 +160,49 @@ it("drags the time thumb on a stable scale while new events arrive", async () =>
   }
   expect(onSeek).toHaveBeenCalledExactlyOnceWith("history-user-item");
   expect(Number(input.max)).toBeGreaterThan(Number(max));
+});
+
+it("masks credentials in trajectory details while raw export stays explicit", async () => {
+  const fixture = makeStreamingTimelineFixture("Streaming");
+  const secret = "sk-abcdefghijklmnopqrstu";
+  const rows = Atom.make(
+    fixture.visibleTurnItems.map((row) =>
+      row.item.id === "live-work"
+        ? {
+            ...row,
+            item: {
+              ...row.item,
+              toolName: "read_file",
+              input: { path: "x", token: secret },
+              output: `Authorization: Bearer abcdefghijklmnop123\n${secret}`,
+            },
+          }
+        : row,
+    ) as unknown as typeof fixture.visibleTurnItems,
+  );
+  using _rows = vi.spyOn(environmentThreadDetails, "visibleTurnItemsAtom").mockReturnValue(rows);
+  using _timeline = vi
+    .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+    .mockReturnValue(rows);
+  const thread = { threadId: fixture.threadId, environmentId: EnvironmentId.make("test") };
+  await using screen = await render(
+    <div className="flex h-128 w-200 flex-col">
+      <Trajectory thread={thread} bottom={0} focus="live-work" />
+    </div>,
+    { router: false },
+  );
+  const row = () => screen.container.querySelector(`[data-event="live-work"]`);
+  await expect.poll(() => row()).not.toBeNull();
+  await userEvent.click(row()!.querySelector("button")!);
+  await expect.element(screen.getByText("Payload")).toBeVisible();
+  expect(screen.container.textContent).not.toContain(secret);
+  expect(screen.container.textContent).not.toContain("abcdefghijklmnop123");
+  expect(screen.container.textContent).toContain("[redacted]");
+
+  using _download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  await userEvent.click(screen.getByRole("button", { name: "Export" }));
+  const preview = page.getByLabelText("Export preview");
+  await expect.poll(() => preview.element().textContent ?? "").not.toContain(secret);
+  await userEvent.click(page.getByRole("switch", { name: "Redact secrets" }));
+  await expect.poll(() => preview.element().textContent ?? "").toContain(secret);
 });

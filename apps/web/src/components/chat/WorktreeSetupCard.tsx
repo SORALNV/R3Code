@@ -21,6 +21,7 @@ import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { tickLiveDuration } from "~/lib/tickTextContent";
@@ -181,16 +182,22 @@ function StageRow({
   const gt = useGT();
   const m = useMessages();
   const label =
-    stage.id === "setup-script" && scriptName ? scriptName : worktreeSetupStageLabel(stage.id, m);
+    stage.id === "setup-script" && scriptName
+      ? maskCredentials(scriptName)
+      : worktreeSetupStageLabel(stage.id, m);
   const running = stage.status === "running";
   const trailing =
     stage.status === "pending"
       ? null
       : stage.status === "skipped"
-        ? (stage.detail ?? gt({ context: "worktree setup stage status" })`skipped`)
+        ? stage.detail
+          ? maskCredentials(stage.detail)
+          : gt({ context: "worktree setup stage status" })`skipped`
         : stage.id === "checkout" && running && stage.percent !== null
           ? `${stage.percent}%`
-          : stage.detail;
+          : stage.detail
+            ? maskCredentials(stage.detail)
+            : stage.detail;
   return (
     <WorkLogRow
       data-worktree-setup-stage={stage.id}
@@ -255,7 +262,7 @@ function OutputTail({ lines, failed }: { lines: ReadonlyArray<string>; failed: b
     >
       {rows.map(({ slot, line }) => (
         <div key={slot} className="truncate whitespace-pre">
-          {line.length === 0 ? "\u00a0" : line}
+          {line.length === 0 ? "\u00a0" : maskCredentials(line)}
         </div>
       ))}
     </pre>
@@ -313,7 +320,7 @@ function SetupDetails({
           <dt className="text-foreground/80">
             <T context="setup script">Setup</T>
           </dt>
-          <dd className="truncate font-mono">{snapshot.setupScript.command}</dd>
+          <dd className="truncate font-mono">{maskCredentials(snapshot.setupScript.command)}</dd>
         </>
       ) : null}
     </dl>
@@ -410,7 +417,7 @@ export function WorktreeSetupCard({
       )}
 
       {snapshot.phase === "failed" && snapshot.error ? (
-        <p className="mt-1 ml-8 text-xs text-muted-foreground">{snapshot.error}</p>
+        <p className="mt-1 ml-8 text-xs text-muted-foreground">{maskCredentials(snapshot.error)}</p>
       ) : null}
 
       <div className="mt-0.5 ml-[calc(--spacing(6)+2px-(--spacing(2)-1px))] flex flex-wrap items-center gap-0.5">
@@ -453,7 +460,7 @@ export function WorktreeSetupCard({
             <>
               {setupStage.detail ? (
                 <p className="mb-1 ml-8 wrap-anywhere text-xs text-muted-foreground tabular-nums">
-                  {setupStage.detail}
+                  {maskCredentials(setupStage.detail)}
                 </p>
               ) : null}
               {setupStage.tail.length > 0 ? <OutputTail lines={setupStage.tail} failed /> : null}

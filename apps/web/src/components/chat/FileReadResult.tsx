@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { memo } from "react";
 
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "../../lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
@@ -69,12 +70,14 @@ export function FileReadResult({
   readonly workspaceRoot: string | undefined;
 }) {
   const gt = useGT();
+  const lines =
+    excerpt.lines.length === 0 ? [] : maskCredentials(excerpt.lines.join("\n")).split("\n");
   const { attachViewport, highlighted } = useFileReadHighlighting(excerpt);
   const lineStart = excerpt.startLine;
-  const lineEnd = lineStart === null ? null : lineStart + excerpt.lines.length - 1;
+  const lineEnd = lineStart === null ? null : lineStart + lines.length - 1;
   const isSingleLine = lineStart === lineEnd;
   const chunkSize = FILE_READ_HIGHLIGHT_CHUNK_SIZE;
-  const chunkCount = Math.ceil(excerpt.lines.length / chunkSize);
+  const chunkCount = Math.ceil(lines.length / chunkSize);
   return (
     <section className={cn(fileToolResultFrameClassName, fileToolResultTextClassName)}>
       <div className="flex min-w-0 items-baseline justify-between gap-2 border-b border-border/60 px-2.5 py-1.5">
@@ -109,7 +112,7 @@ export function FileReadResult({
           {Array.from({ length: chunkCount }, (_, index) => (
             <FileReadCodeChunk
               key={index}
-              source={excerpt.lines}
+              source={lines}
               start={index * chunkSize}
               lineStart={lineStart}
               highlighted={highlighted?.[index]}
@@ -119,7 +122,7 @@ export function FileReadResult({
       </div>
       {excerpt.note ? (
         <p className="wrap-anywhere whitespace-pre-wrap border-t border-border/60 px-2.5 py-1.5 text-muted-foreground">
-          {excerpt.note}
+          {maskCredentials(excerpt.note)}
         </p>
       ) : null}
     </section>

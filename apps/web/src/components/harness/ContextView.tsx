@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useState } from "react";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -363,7 +364,10 @@ function ToolContext({
       <Section title={gt`Largest items in the context`}>
         <ol>
           {largest.map((call) => {
-            const summary = callSummary(call.item).slice(0, 300).replace(/\s+/g, " ").trim();
+            const summary = maskCredentials(callSummary(call.item))
+              .slice(0, 300)
+              .replace(/\s+/g, " ")
+              .trim();
             return (
               <li key={call.itemId}>
                 <Tooltip>

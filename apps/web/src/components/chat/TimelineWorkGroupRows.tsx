@@ -38,6 +38,7 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { textDirection, type TextDirection } from "~/textDirection";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
@@ -455,7 +456,7 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
   const terminalId = snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
-  const scriptName = snapshot.setupScript?.name ?? gt`Setup script`;
+  const scriptName = maskCredentials(snapshot.setupScript?.name ?? gt`Setup script`);
   return (
     <Popover>
       <PopoverTrigger
@@ -518,11 +519,12 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const label =
+  const label = maskCredentials(
     (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-    row.label ??
-    liveAnswerPreview ??
-    gt`Thinking`;
+      row.label ??
+      liveAnswerPreview ??
+      gt`Thinking`,
+  );
   const activity = (
     <LiveActivityRow
       label={label}
@@ -702,6 +704,7 @@ export function LiveWorkEntryTimelineRow({
     ctx.threadRef !== null,
   );
   const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
+  const displayLabel = maskCredentials(label);
   const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
 
   const item = row.entry.projectedItem?.item;
@@ -712,7 +715,7 @@ export function LiveWorkEntryTimelineRow({
   const failed = workEntryDisplayIndicatesToolFailure(row.entry);
   const thoughtLine =
     row.thought && !row.expanded
-      ? liveThoughtLine(row.thought.detail ?? "", sliceThoughtPreviewSource)
+      ? maskCredentials(liveThoughtLine(row.thought.detail ?? "", sliceThoughtPreviewSource))
       : "";
   const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought;
   const thoughtPreview =
@@ -729,7 +732,7 @@ export function LiveWorkEntryTimelineRow({
       )}
       aria-label={
         failed
-          ? gt`${{ label: `${thoughtLine ? `${thoughtLine} ` : ""}${threadLabel?.text ?? label}` }}, tool call failed`
+          ? gt`${{ label: `${thoughtLine ? `${thoughtLine} ` : ""}${threadLabel ? maskCredentials(threadLabel.text) : displayLabel}` }}, tool call failed`
           : undefined
       }
       aria-expanded={row.expanded}
@@ -772,7 +775,7 @@ export function LiveWorkEntryTimelineRow({
           ) : thoughtPreview !== null ? (
             <ChatMarkdown
               inline
-              text={thoughtPreview}
+              text={maskCredentials(thoughtPreview)}
               cwd={ctx.markdownCwd}
               parseRawHtml={false}
               extensions={
@@ -784,7 +787,7 @@ export function LiveWorkEntryTimelineRow({
           ) : threadLabel ? (
             <ThreadReadLabel label={threadLabel} linked={false} />
           ) : (
-            label
+            displayLabel
           )
         }
         dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
@@ -829,9 +832,10 @@ function WorkGroupHeader(props: {
   onToggle: () => void;
 }) {
   const gt = useGT();
+  const label = maskCredentials(props.label);
   return (
     <WorkLogButton
-      aria-label={props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label}
+      aria-label={props.failed ? gt`${{ label }}, tool call failed` : label}
       aria-expanded={props.expanded}
       onClick={props.onToggle}
       icon={
@@ -842,7 +846,7 @@ function WorkGroupHeader(props: {
           muted
         />
       }
-      label={<span className="block truncate">{props.label}</span>}
+      label={<span className="block truncate">{label}</span>}
       trailing={
         <TimelineRowTimestamp createdAt={props.createdAt} timestampFormat={props.timestampFormat} />
       }

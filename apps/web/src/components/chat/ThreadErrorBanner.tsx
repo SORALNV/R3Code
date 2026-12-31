@@ -14,6 +14,7 @@ import { CircleAlertIcon, XIcon } from "lucide-react";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { ExpandableText } from "../settings/ExpandableText";
+import { maskCredentials } from "~/lib/credentialMasking";
 
 export function copyAdminRequest() {
   void writeTextToClipboard(CHATGPT_WORKSPACE_ADMIN_REQUEST, {
@@ -121,7 +122,10 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               ) : null}
             </div>
           ) : (
-            <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
+            <ExpandableText
+              text={maskCredentials(error)}
+              collapsedText={maskCredentials(getThreadErrorBannerMessage(error))}
+            />
           )}
         </AlertDescription>
         {(chatGptLimit || onDismiss) && (

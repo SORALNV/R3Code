@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { useInsights } from "./insights";
 import { Section, compact } from "./parts";
 import { ZoomBar } from "./zoom";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 
 function Briefing({ text }: { text: string }) {
@@ -158,7 +159,7 @@ export function WorkInsights({
                 onClick={() => openEvent(w.itemId)}
               >
                 <TriangleAlertIcon className="size-3.5 shrink-0 text-warning" />
-                <span className="flex-1">{w.message}</span>
+                <span className="flex-1">{maskCredentials(w.message)}</span>
                 <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />
               </button>
             ))}
@@ -200,7 +201,7 @@ export function WorkInsights({
                 onClick={() => openEvent(c.itemId)}
               >
                 <span className="w-20 shrink-0">{labels[c.kind]}</span>
-                <code className="flex-1 truncate">{c.command}</code>
+                <code className="flex-1 truncate">{maskCredentials(c.command)}</code>
                 <span className="text-muted-foreground">{duration(c.duration)}</span>
                 <span
                   className={cn(

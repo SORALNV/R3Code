@@ -28,6 +28,7 @@ import {
 import { useAtomCommand } from "~/state/use-atom-command";
 import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -127,7 +128,9 @@ export function useThreadHandoffBannerItem(
                       stackedThreadToast({
                         type: "error",
                         title: gt`Could not make it a normal thread`,
-                        ...(error instanceof Error ? { description: error.message } : {}),
+                        ...(error instanceof Error
+                          ? { description: maskCredentials(error.message) }
+                          : {}),
                       }),
                     );
                   });
@@ -170,7 +173,9 @@ export function useThreadHandoffBannerItem(
                   stackedThreadToast({
                     type: "error",
                     title: gt`Could not cancel the move`,
-                    ...(error instanceof Error ? { description: error.message } : {}),
+                    ...(error instanceof Error
+                      ? { description: maskCredentials(error.message) }
+                      : {}),
                   }),
                 );
               });
@@ -223,7 +228,7 @@ export function useThreadHandoffBannerItem(
         variant: "error",
         icon: <TriangleAlertIcon />,
         title: gt`Could not move to ${{ machine }}`,
-        description: handoff.lastError,
+        description: maskCredentials(handoff.lastError),
         ...(canMove
           ? {
               actions: (

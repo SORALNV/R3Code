@@ -14,6 +14,7 @@ import {
   showAnchoredCopyErrorToast,
 } from "../ui/anchoredCopyToast";
 import { useViewportSize } from "../../hooks/useViewportSize";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "../../lib/utils";
 import { observeResize } from "../../lib/observeResize";
 import { useTheme } from "../../hooks/useTheme";
@@ -59,7 +60,7 @@ export function CommandOutputPanel(props: {
   const [height, setHeight] = useState<number>();
   const scrollRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
-  const text = data?.output.text ?? "";
+  const text = maskCredentials(data?.output.text ?? "");
   const { resolvedTheme } = useTheme();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pins the output scroller's scrollTop to the bottom after each commit while the user follows
@@ -73,7 +74,7 @@ export function CommandOutputPanel(props: {
       return (
         <div className="text-destructive">
           <T>
-            Couldn&apos;t load output: <Var>{error}</Var>
+            Couldn&apos;t load output: <Var>{maskCredentials(error)}</Var>
           </T>
         </div>
       );
@@ -142,18 +143,23 @@ export function CommandOutputNotice({ path }: { path: string | null }) {
     onError: (error) => showAnchoredCopyErrorToast(ref, error, m),
     timeout: ANCHORED_COPY_TOAST_TIMEOUT_MS,
   });
+  const displayPath = path === null ? null : maskCredentials(path);
   return (
     <div className="flex flex-wrap items-center gap-x-2 pt-1 font-sans text-muted-foreground whitespace-normal">
       {gt`Output truncated`}
-      {path ? (
+      {displayPath ? (
         <SharedTooltipTrigger
           label={
             <bdi dir="ltr" className="font-mono wrap-anywhere">
-              {path}
+              {displayPath}
             </bdi>
           }
           render={
-            <InlineButton ref={ref} touchTarget="padded" onClick={() => copyToClipboard(path)} />
+            <InlineButton
+              ref={ref}
+              touchTarget="padded"
+              onClick={() => copyToClipboard(displayPath)}
+            />
           }
         >
           {isCopied ? gt`Copied` : gt`Copy log path`}

@@ -76,6 +76,7 @@ import {
 import { formatShortTimestamp } from "../../timestampFormat";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { ThreadNameLink } from "./ThreadNameLink";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -116,7 +117,9 @@ export function V2LifecycleRow(props: {
         label={
           <span className="wrap-anywhere">
             {gt`Run interrupted`}
-            {reason ? <span className="whitespace-pre-wrap opacity-70"> {reason}</span> : null}
+            {reason ? (
+              <span className="whitespace-pre-wrap opacity-70"> {maskCredentials(reason)}</span>
+            ) : null}
             {props.stoppedBy ? (
               <>
                 {" "}
@@ -173,13 +176,15 @@ export function V2LifecycleRow(props: {
             className="min-w-0 flex-1 truncate text-sm font-medium"
             dir={item.title ? textDirection(item.title) : undefined}
           >
-            {item.title ?? gt`Created thread`}
+            {item.title ? maskCredentials(item.title) : gt`Created thread`}
           </span>
           <Button
             size="xs"
             variant="outline"
             aria-label={
-              item.title != null ? gt`Open ${{ title: item.title }}` : gt`Open created thread`
+              item.title != null
+                ? gt`Open ${{ title: maskCredentials(item.title) }}`
+                : gt`Open created thread`
             }
             onClick={() => props.onOpenThread(item.targetThreadId)}
           >
@@ -195,7 +200,7 @@ export function V2LifecycleRow(props: {
         label={
           item.title ? (
             <T>
-              Created thread · <Var>{item.title}</Var>
+              Created thread · <Var>{maskCredentials(item.title)}</Var>
             </T>
           ) : (
             <T>Created thread</T>
@@ -204,7 +209,9 @@ export function V2LifecycleRow(props: {
         trailing={
           <InlineButton
             aria-label={
-              item.title != null ? gt`Open ${{ title: item.title }}` : gt`Open created thread`
+              item.title != null
+                ? gt`Open ${{ title: maskCredentials(item.title) }}`
+                : gt`Open created thread`
             }
             onClick={() => props.onOpenThread(item.targetThreadId)}
           >
@@ -545,8 +552,9 @@ function SubagentTimelineLink(props: {
   const gt = useGT();
   const m = useMessages();
   const threadId = props.threadId ?? agent?.childThreadId ?? null;
+  const displayTitle = maskCredentials(props.title);
   // A task in a linked environment opens there, or read-only through this one.
-  const remoteOpener = useLinkedThreadOpener(props.parentRef, remote, props.title);
+  const remoteOpener = useLinkedThreadOpener(props.parentRef, remote, displayTitle);
   const trigger = useSideThreadTrigger();
   const canOpen = use(SideThreadsOpenContext);
   const open = !canOpen
@@ -566,7 +574,9 @@ function SubagentTimelineLink(props: {
   const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
   const rawDetail = settled ? result || progress : progress || result;
-  const detail = subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
+  const detail = subagentCardDetail(
+    maskCredentials(rawDetail || props.background?.prompt.slice(0, 500) || ""),
+  );
   const failed = status === "failed";
   const timing = {
     status: liveStatus,
@@ -603,7 +613,7 @@ function SubagentTimelineLink(props: {
             <ThreadDetailsControl
               part="backgroundAgent"
               data-v2-item-type="subagent"
-              aria-label={open && !action ? `${gt`Open subagent`}: ${props.title}` : undefined}
+              aria-label={open && !action ? `${gt`Open subagent`}: ${displayTitle}` : undefined}
               aria-description={statusLabel}
               {...(open
                 ? trigger(
@@ -623,9 +633,9 @@ function SubagentTimelineLink(props: {
                 "truncate text-xs font-normal text-muted-foreground transition-colors group-hover/subagent:text-foreground",
                 showDetail && "sm:max-w-3/5 sm:shrink-0",
               )}
-              dir={textDirection(props.title)}
+              dir={textDirection(displayTitle)}
             >
-              {props.title}
+              {displayTitle}
             </span>
             {showDetail ? (
               <span
@@ -671,9 +681,9 @@ function SubagentTimelineLink(props: {
       <span className="flex min-w-0 items-baseline gap-2">
         <span
           className="min-w-0 truncate font-medium text-foreground"
-          dir={textDirection(props.title)}
+          dir={textDirection(displayTitle)}
         >
-          {props.title}
+          {displayTitle}
         </span>
         {remote !== undefined ? (
           <span className="max-w-1/3 truncate text-muted-foreground">
@@ -689,7 +699,7 @@ function SubagentTimelineLink(props: {
             ) : (
               <ChatMarkdown
                 inline
-                text={sliceThoughtPreviewSource(rawDetail ?? detail)}
+                text={maskCredentials(sliceThoughtPreviewSource(rawDetail ?? detail))}
                 cwd={undefined}
                 parseRawHtml={false}
                 extensions={{
@@ -739,7 +749,7 @@ function SubagentTimelineLink(props: {
           ) : (
             <WorkLogButton
               {...row}
-              aria-label={gt`Open ${{ title: props.title }}`}
+              aria-label={gt`Open ${{ title: displayTitle }}`}
               {...trigger(open, { panel })}
             />
           )
@@ -781,7 +791,7 @@ function SubagentTimelineTooltip(
   );
   return (
     <SubagentTooltipContent
-      title={formatSubagentDisplayTitle(child?.title ?? props.title)}
+      title={maskCredentials(formatSubagentDisplayTitle(child?.title ?? props.title))}
       model={props.model}
       providerInstanceId={providerInstanceId}
       origin={props.origin}

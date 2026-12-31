@@ -1,5 +1,6 @@
 import type { OrchestrationV2TurnItem as Item } from "@t3tools/contracts/orchestrationV2";
 import { useGT, useMessages } from "gt-react";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { toolCallDiff } from "~/lib/toolCallDiff";
 import { cn } from "~/lib/utils";
 
@@ -22,7 +23,7 @@ export function TrajectoryDiff({ item }: { item: Extract<Item, { type: "file_cha
   const m = useMessages();
   const diff = toolCallDiff(item, undefined, m);
   if (!diff.patch?.trim()) return null;
-  const lines = diff.patch.replace(/\n$/, "").split("\n");
+  const lines = maskCredentials(diff.patch).replace(/\n$/, "").split("\n");
   return (
     <div className="min-w-0 space-y-1">
       <h4 className="font-medium text-muted-foreground">{gt`Diff`}</h4>

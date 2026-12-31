@@ -17,6 +17,7 @@ import { threadHandoffDialog, threadHandoffEnvironment } from "~/state/threadHan
 import { useAtomCommand } from "~/state/use-atom-command";
 import { DialogWindow } from "../DialogWindow";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -90,7 +91,7 @@ function ThreadHandoffDialog({
         stackedThreadToast({
           type: "error",
           title: gt`Could not move the thread to ${{ machine: chosen.label }}`,
-          ...(error instanceof Error ? { description: error.message } : {}),
+          ...(error instanceof Error ? { description: maskCredentials(error.message) } : {}),
         }),
       );
     });

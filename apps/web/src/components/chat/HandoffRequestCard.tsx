@@ -25,6 +25,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { canMoveThreadsAtom, threadHandoffEnvironment } from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
@@ -256,7 +257,7 @@ function PendingHandoffRequest(props: {
         ) : null}
         {(error ?? targets.error) !== null ? (
           <p role="alert" className="px-1 text-xs text-destructive">
-            {error ?? targets.error}
+            {maskCredentials(error ?? targets.error ?? "")}
           </p>
         ) : !canMove ? (
           <p className="px-1 text-xs text-muted-foreground">

@@ -3,6 +3,7 @@ import { useGT, useMessages } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { useState } from "react";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -459,14 +460,14 @@ export function Stats({
                       </span>
                       <span className="max-w-32 shrink-0 truncate font-mono">{call.name}</span>
                       <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                        {call.summary}
+                        {maskCredentials(call.summary)}
                       </span>
                       {call.failed && <span className="shrink-0 text-error">{gt`Failed`}</span>}
                       <span className="shrink-0">{format.duration(call.durationMs)}</span>
                     </TooltipTrigger>
                     <TooltipPopup>
                       <div className="max-w-96 font-mono break-words">
-                        {call.summary || call.name}
+                        {maskCredentials(call.summary || call.name)}
                       </div>
                     </TooltipPopup>
                   </Tooltip>

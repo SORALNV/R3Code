@@ -28,6 +28,7 @@ import { useOpenLink } from "../../browser/useOpenLink";
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useRenderedAppearance } from "../../hooks/useTheme";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "../../lib/utils";
 import { useDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
@@ -115,8 +116,9 @@ function StructuredValue({
   readonly language?: "typescript" | "html" | "json";
   readonly inline?: boolean;
 }) {
-  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  if (!text) return null;
+  const rawText = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  if (!rawText) return null;
+  const text = maskCredentials(rawText);
   const syntax = language ?? (highlightJson && isJsonToolText(text) ? "json" : undefined);
   const fallback = syntax === "json" ? jsonWithWrapPoints(text) : text;
   const Tag = inline ? "span" : "pre";
@@ -223,7 +225,7 @@ export function TurnItemDetailStatus(props: {
     return (
       <div className="text-destructive text-xs">
         <T>
-          Couldn&apos;t load output: <Var>{props.error}</Var>
+          Couldn&apos;t load output: <Var>{maskCredentials(props.error)}</Var>
         </T>
       </div>
     );
@@ -244,7 +246,7 @@ function ToolOutput(props: ToolOutputState) {
   ) : props.error ? (
     <div className="text-destructive">
       <T>
-        Couldn&apos;t load output: <Var>{props.error}</Var>
+        Couldn&apos;t load output: <Var>{maskCredentials(props.error)}</Var>
       </T>
     </div>
   ) : props.empty && props.images.length === 0 ? (
@@ -278,7 +280,11 @@ export function FetchedToolOutput(props: {
 
   const missingFile = props.fileRead ? fileReadNotFoundText(item, output.output, props.cwd) : null;
   if (missingFile && output.images.length === 0) {
-    return <p className={cn(monoClassName, "wrap-anywhere text-destructive")}>{missingFile}</p>;
+    return (
+      <p className={cn(monoClassName, "wrap-anywhere text-destructive")}>
+        {maskCredentials(missingFile)}
+      </p>
+    );
   }
 
   const showFallback = !(props.fileRead && item.status === "failed" && output.pending);
@@ -354,7 +360,7 @@ function ToolCallBody(
                 {language ? (
                   <StructuredValue value={text} language={language} inline={inlineJson} />
                 ) : (
-                  text
+                  maskCredentials(text)
                 )}
               </div>
             );
@@ -406,7 +412,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           {item.text ? (
             <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
               <ChatMarkdown
-                text={item.text}
+                text={maskCredentials(item.text)}
                 cwd={props.cwd}
                 threadRef={{
                   environmentId: props.environmentId,
@@ -507,16 +513,20 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       ) : null}
 
       {item.type === "file_search" && fileSearchInspectorShowsPattern(item) ? (
-        <div className={cn("text-foreground/85", monoClassName)}>{item.pattern}</div>
+        <div className={cn("text-foreground/85", monoClassName)}>
+          {maskCredentials(item.pattern ?? "")}
+        </div>
       ) : null}
 
       {item.type === "web_search" && item.patterns?.length ? (
-        <div className={cn("text-foreground/85", monoClassName)}>{item.patterns.join("\n")}</div>
+        <div className={cn("text-foreground/85", monoClassName)}>
+          {maskCredentials(item.patterns.join("\n"))}
+        </div>
       ) : null}
 
       {fileSearchFailure ? (
         <pre className={cn("max-h-80 overflow-auto text-destructive", monoClassName)}>
-          {fileSearchFailure}
+          {maskCredentials(fileSearchFailure)}
         </pre>
       ) : item.type === "file_search" && item.results?.length ? (
         <FileSearchResults
@@ -540,14 +550,16 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
                       threadId: props.projectedItem.sourceThreadId,
                     }}
                   >
-                    {result.title ?? result.url}
+                    {maskCredentials(result.title ?? result.url ?? "")}
                   </WebSearchResultLink>
                 ) : (
                   <p className="font-medium text-foreground">
-                    {result.title ?? result.url ?? gt`Search result`}
+                    {maskCredentials(result.title ?? result.url ?? gt`Search result`)}
                   </p>
                 )}
-                {result.snippet ? <p className="text-muted-foreground">{result.snippet}</p> : null}
+                {result.snippet ? (
+                  <p className="text-muted-foreground">{maskCredentials(result.snippet)}</p>
+                ) : null}
               </li>
             );
           })}

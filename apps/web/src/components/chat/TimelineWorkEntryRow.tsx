@@ -67,6 +67,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useTurnItemDetail } from "../../state/queries";
 import { workEntryDisplayLabel, workEntryReadOutput } from "./MessagesTimeline.logic";
+import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import type { MessageResolver } from "~/i18n/messages";
@@ -299,7 +300,7 @@ function ReasoningTraceEntry({
       {text ? (
         <ChatMarkdown
           className="text-foreground"
-          text={text}
+          text={maskCredentials(text)}
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
           skills={ctx.skills}
@@ -458,6 +459,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         ? gt`Thinking`
         : gt`Thought`
       : questionHeading || (displayLabel ?? workEntryDisplayLabel(workEntry, workspaceRoot, m));
+  const displayPreviewText = questionHeading ? previewText : maskCredentials(previewText);
   const thoughtPreview =
     isReasoning && !expanded ? sliceThoughtPreviewSource(workEntry.detail ?? previewText) : null;
   const item = workEntry.projectedItem?.item;
@@ -544,7 +546,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               warning ? "text-warning-foreground" : "text-destructive-foreground",
             )}
           >
-            {label}
+            {maskCredentials(label)}
           </span>
         }
         trailing={
@@ -557,7 +559,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       >
         {!warning ? (
           <p className="ms-7.5 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
-            {item.failure.message}
+            {maskCredentials(item.failure.message)}
           </p>
         ) : null}
         {verificationUrl !== undefined ? (
@@ -670,7 +672,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           )
       : null;
   const plainBody = expandedBody ? (
-    <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
+    <pre className={toolCallExpandedBodyClassName}>{maskCredentials(expandedBody)}</pre>
   ) : null;
   const showsPlainToolOutput =
     plainOutput !== undefined &&
@@ -708,7 +710,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         ? "text-secondary-label"
         : "text-foreground/80";
   const threadLabel = isReasoning ? null : threadReadLabel(previewText, workEntry, threadTarget, m);
-  const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
+  const accessiblePreview = [threadLabel?.text ?? displayPreviewText, answerPreview]
     .filter(Boolean)
     .join(": ");
   const accessibleDisplayText = showFailedIndicator
@@ -797,7 +799,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               {thoughtPreview !== null ? (
                 <ChatMarkdown
                   inline
-                  text={thoughtPreview}
+                  text={maskCredentials(thoughtPreview)}
                   cwd={ctx.markdownCwd}
                   parseRawHtml={false}
                   extensions={
@@ -809,15 +811,19 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               ) : commandNotice ? (
                 <>
                   <span ref={labelRef} className="truncate">
-                    {commandNotice.label}
+                    {maskCredentials(commandNotice.label)}
                   </span>
-                  <span className="shrink-0">{commandNotice.suffix}</span>
+                  <span className="shrink-0">{maskCredentials(commandNotice.suffix)}</span>
                 </>
               ) : threadLabel ? (
                 <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
               ) : (
                 threadNames.parts.map((part) =>
-                  typeof part === "string" ? part : threadLink(part),
+                  typeof part === "string"
+                    ? questionHeading
+                      ? part
+                      : maskCredentials(part)
+                    : threadLink(part),
                 )
               )}
             </span>
@@ -961,7 +967,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onOpenToolDiff={ctx.onOpenToolDiff}
               onImageExpand={expandImage}
               source={ctx.turnItemSource}
-              rowLabel={previewText}
+              rowLabel={displayPreviewText}
             />
           ) : showsPlainToolOutput && workEntry.projectedItem ? (
             <FetchedToolOutput
