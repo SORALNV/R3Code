@@ -14,6 +14,7 @@ import time
 import urllib.parse
 from contextlib import closing
 
+import access
 import context_breakdown
 import speed
 
@@ -32,7 +33,7 @@ TOOLS = (
 )
 WAIT = (*TOOLS, "approval_request", "user_input_request", "compaction")
 # What the R3Code app itself asks for, from its own origin.
-APP_ROUTES = ("/counts?", "/speed?", "/context?")
+APP_ROUTES = ("/security", "/counts?", "/speed?", "/context?")
 
 
 def source():
@@ -67,7 +68,7 @@ def estimate(value):
     return len(value) - ascii_len + (ascii_len + 3) // 4
 
 
-def capture(db, out, since):
+def capture(db, out, since, cutoff=""):
     names = titles(db)
     # Revisit live and recently finished turns. A restart also backfills old turns.
     turns = db.execute(
@@ -79,7 +80,11 @@ def capture(db, out, since):
         if tid not in names:
             continue
         usage = json.loads(raw).get("tokenUsage") or {}
-        if usage.get("usedTokens") is not None and usage.get("updatedAt"):
+        if (
+            usage.get("usedTokens") is not None
+            and usage.get("updatedAt")
+            and usage["updatedAt"] >= cutoff
+        ):
             out.execute(
                 "insert or replace into samples values (?,?,?,?,?,?)",
                 (
@@ -96,12 +101,12 @@ def capture(db, out, since):
         join {P}run_attempts a on a.attempt_id=p.run_attempt_id
         order by p.started_at desc""")
     )
-    sql = f"select i.turn_item_id,i.thread_id,i.provider_turn_id,i.type,i.payload_json,i.run_id from {P}turn_items i"
+    sql = f"select i.turn_item_id,i.thread_id,i.provider_turn_id,i.type,i.payload_json,i.run_id,i.updated_at from {P}turn_items i"
     if since:
         sql += f" where i.run_id in (select run_id from {P}runs where completed_at is null or completed_at>=?)"
     items = db.execute(sql, (since,) if since else ())
-    for key, tid, turn, kind, raw, run in items:
-        if tid not in names:
+    for key, tid, turn, kind, raw, run, stamp in items:
+        if tid not in names or (cutoff and (not stamp or stamp < cutoff)):
             continue
         turn = turn or runs.get(run)
         if kind not in (*TOOLS, "user_message", "assistant_message"):
@@ -129,6 +134,22 @@ def capture(db, out, since):
             do update set tokens=max(tokens,excluded.tokens),turn=excluded.turn where tokens<excluded.tokens or turn is not excluded.turn""",
             (key, tid, turn, "tool" if kind in TOOLS else "chat", count),
         )
+    if cutoff and not since:
+        # Also remove older counts whose original items have since disappeared.
+        out.execute("delete from samples where stamp < ?", (cutoff,))
+        out.execute("create temp table if not exists retained(id text primary key)")
+        out.execute("delete from retained")
+        out.executemany(
+            "insert or ignore into retained values (?)",
+            db.execute(
+                f"select turn_item_id from {P}turn_items where updated_at >= ?",
+                (cutoff,),
+            ),
+        )
+        for table in ("counts", "outputs"):
+            out.execute(
+                f"delete from {table} where id not in (select id from retained)"
+            )
     # Skip the archive scan unless the thread set changed.
     ids = json.dumps(sorted(names))
     out.execute("create table if not exists known(ids text)")
@@ -147,9 +168,12 @@ def capture(db, out, since):
 
 
 def titles(db):
-    return dict(
-        db.execute(f"select thread_id,title from {P}threads where deleted_at is null")
-    )
+    return {
+        key: access.mask(title or "")
+        for key, title in db.execute(
+            f"select thread_id,title from {P}threads where deleted_at is null"
+        )
+    }
 
 
 def price(u, rate):
@@ -306,6 +330,9 @@ def search(db, query):
             str(item.get(k) or "")
             for k in ("text", "toolName", "input", "output", "diffStr", "prompt")
         )
+        if needle not in text.casefold():
+            continue
+        text = access.mask(text)
         pos = text.casefold().find(needle)
         if pos >= 0:
             result.append(
@@ -373,11 +400,21 @@ def collect():
     global last_sample
     previous = None
     since = ""
+    day = None
     while True:
         now = datetime.datetime.now(datetime.UTC)
         try:
             with closing(source()) as db, closing(archive()) as out:
-                capture(db, out, since)
+                days = access.load(STATE)["days"]
+                cutoff = (
+                    (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    if days
+                    else ""
+                )
+                if days and day != (days, now.date()):
+                    since = ""
+                capture(db, out, since, cutoff)
+                day = (days, now.date())
                 alerts = alert_keys(live(db)["alerts"])
             if previous is not None:
                 notify(alerts - previous)
@@ -470,7 +507,11 @@ def nexus_budget():
 
 
 def nexus_quota_response(detail):
-    account = {"id": "fireworks-nexus", "label": "Plan usage unavailable", "windows": []}
+    account = {
+        "id": "fireworks-nexus",
+        "label": "Plan usage unavailable",
+        "windows": [],
+    }
     if detail:
         account["label"] = detail.get("plan") or "Nexus"
         if detail.get("payg"):
@@ -499,6 +540,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def send(self, code, body=b"", mime="application/json"):
+        if hasattr(self, "device"):
+            try:
+                self.server.access.record(
+                    self.device, self.path.partition("?")[0], code
+                )
+            except sqlite3.Error:
+                print("Audit write failed", flush=True)
         self.send_response(code)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -536,19 +584,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 print("Nexus quota requested", flush=True)
                 body = nexus_quota_response(nexus_budget())
             return self.send(200, json.dumps(body).encode())
-        if self.headers.get_all("Tailscale-User-Login") != [self.server.login]:
-            return self.send(403)
+        route = self.path.partition("?")[0]
+        code, self.device, role = self.server.access.authorize(
+            self.headers, self.server.login, route
+        )
+        if code != 200:
+            return self.send(code)
+        if route not in access.ROUTES:
+            return self.send(404)
         files = {
             "/": ("index.html", "text/html"),
             "/app.js": ("app.js", "text/javascript"),
             "/style.css": ("style.css", "text/css"),
         }
-        route = self.path.partition("?")[0]
         if route in files:
             name, mime = files[route]
             return self.send(200, (ROOT / name).read_bytes(), mime)
         if self.headers.get("X-R3-Studio") != "1":
             return self.send(403)
+        if route == "/security":
+            return self.send(
+                200,
+                json.dumps(
+                    {
+                        "role": role,
+                        "device": self.device,
+                        "recent": self.server.access.recent(self.device),
+                    }
+                ).encode(),
+            )
         path = urllib.parse.urlsplit(self.path)
         arg = urllib.parse.parse_qs(path.query).get("q", [""])[0].strip()
         if not busy.acquire(timeout=3):
@@ -608,5 +672,6 @@ if __name__ == "__main__":
         raise SystemExit("Missing Tailscale identity")
     with http.server.ThreadingHTTPServer(address, Handler) as server:
         server.login = login
+        server.access = access.Access(STATE)
         threading.Thread(target=collect, daemon=True).start()
         server.serve_forever()

@@ -81,6 +81,17 @@ class StudioTest(unittest.TestCase):
             self.assertNotIn(
                 "テスト", json.dumps(list(out.iterdump()), ensure_ascii=False)
             )
+            db.execute(
+                "update " + studio.P + "turn_items set payload_json=?",
+                (json.dumps({"output": "before MISTRAL_API_KEY=private after"}),),
+            )
+            db.commit()
+            self.assertEqual(studio.search(ro, "private"), [])
+            self.assertIn("[redacted]", studio.search(ro, "before")[0][-1])
+            studio.capture(ro, out, "", "z")
+            for table in ("outputs", "counts", "samples"):
+                self.assertIsNone(out.execute("select * from " + table).fetchone())
+            studio.capture(ro, out, "")
             db.execute("delete from " + studio.P + "threads")
             db.commit()
             studio.capture(ro, out, "start")

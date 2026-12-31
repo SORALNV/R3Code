@@ -14,9 +14,27 @@ cd R3Code
 
 macOS 版 R3Code が Tailscale のアドレス（`*.ts.net`）で T3 Code に接続している場合は、同じホストの Studio を自動で見つけるので設定は不要です。別のホストに置いた場合や手動で設定する場合は次のとおりです。
 
-1. 表示された HTTPS URL を同じ Tailscale アカウントの端末で開きます。URL は `~/.r3code-studio/url` でも確認できます。
+1. 下の「端末の登録」で利用する端末を許可し、表示された HTTPS URL を開きます。URL は `~/.r3code-studio/url` でも確認できます。
 2. 対応版の R3Code で Analytics → R3Code Studio に URL を貼り、Save を押します。Open でブラウザにダッシュボードを開きます。
 3. macOS 版 R3Code は、表示中のスレッドの速度・トークン数・コンテキスト内訳（`/speed`、`/context`）を照会します。Context を開くと記録済みツール出力量（`/counts`）も照会します。URL を空にして保存すると連携を解除できます。Studio が停止していても通常の表示と T3 Connect は利用できます。
+
+## 端末の登録
+
+初回はホスト自身だけが登録されます。旧版から初めて更新するときも、ホストで次を実行してクライアントを登録してください。再インストール時には既存の権限を維持します。設定は Studio 専用で、公式 T3 Connect の端末登録とは独立しています。
+
+```sh
+cd ~/.r3code-studio
+python3 access.py devices
+# 先頭列の端末 ID を指定。stats は統計とタイトルの閲覧、search は加えて会話・ツール検索も許可
+python3 access.py grant <端末ID> stats
+python3 access.py grant <端末ID> search
+python3 access.py revoke <端末ID>
+python3 access.py audit
+```
+
+端末名は識別の参考です。Serve のログイン ID と転送元アドレスを Tailscale の同一アカウントのノード一覧（30 秒キャッシュ）で照合し、端末 ID の登録を毎回確認します。照合できない場合は拒否します。検索は端末ごとに 1 分 12 件、ほかの操作は合計 240 件まで。検索結果とタイトルの既知の認証情報を伏せますが、任意の秘密を検出できる保証はありません。
+
+ダッシュボード末尾には自端末の直近 20 件を表示します。監査 DB には時刻・端末 ID のハッシュ先頭 12 桁・操作の種類・HTTP ステータスだけを保存し、起動・記録時に 7 日または 1 万件を超えた分を削除します。本文や検索語は記録しません。数値の履歴には任意で保存期限を設定できます。たとえば `python3 access.py retention 90` で 90 日を過ぎた Studio の集計を削除し、以降は毎日整理します。既定の 0 は無期限です。公式 DB から既に消えた過去の集計は復元できません。
 
 ## 記録と表示
 

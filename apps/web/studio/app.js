@@ -175,3 +175,28 @@ async function vibe() {
   setTimeout(vibe, 60000);
 }
 vibe();
+
+async function security() {
+  try {
+    const { role, device, recent } = await get("/security");
+    const form = document.querySelector("form");
+    const search = role === "search";
+    if (form.hidden || !search) {
+      el("results").textContent = search ? "" : "この端末には検索権限がありません。";
+    }
+    form.hidden = !search;
+    el("access").textContent = device + (search ? " · 統計と検索" : " · 統計のみ") + " · 直近20件";
+    table(
+      "recent",
+      ["時刻", "操作", "HTTP"],
+      recent.map(([t, route, status]) => [stamp(t * 1000), route, status]),
+    );
+  } catch {
+    document.querySelector("form").hidden = true;
+    el("results").textContent = "権限を確認できませんでした。";
+    el("access").textContent = "アクセス履歴を取得できませんでした。";
+    el("recent").replaceChildren();
+  }
+}
+el("audit").onclick = security;
+security();

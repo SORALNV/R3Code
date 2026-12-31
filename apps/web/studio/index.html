@@ -23,7 +23,7 @@
     </section>
     <section>
       <h2>会話・ツールの横断検索</h2>
-      <form>
+      <form hidden>
         <input
           type="search"
           maxlength="128"
@@ -31,7 +31,7 @@
           placeholder="本文、コマンド、ツール名、実行結果"
         /><button>検索</button>
       </form>
-      <div id="results"></div>
+      <div id="results">検索権限を確認中…</div>
     </section>
     <section>
       <h2>コンテキスト履歴</h2>
@@ -52,6 +52,11 @@
       <div id="groups"></div>
       <h2>スレッド別</h2>
       <div id="threads"></div>
+    </section>
+    <section>
+      <h2>この端末のアクセス履歴 <button id="audit">更新</button></h2>
+      <p id="access"></p>
+      <div id="recent"></div>
     </section>
   </main>
 </html>
