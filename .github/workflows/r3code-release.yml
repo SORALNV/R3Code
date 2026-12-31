@@ -44,6 +44,9 @@ jobs:
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout -B main FETCH_HEAD
 
+      - name: Check R3Code core boundaries
+        run: bash .github/scripts/check-r3code-core.sh
+
       - name: Decide release
         id: decide
         shell: bash
@@ -105,6 +108,7 @@ jobs:
             if ! git push "$remote" HEAD:main; then
               git fetch --no-tags --depth=1 origin main
               git rebase FETCH_HEAD
+              bash .github/scripts/check-r3code-core.sh
               git push "$remote" HEAD:main
             fi
           fi

@@ -1,3 +1,21 @@
+# R3Code fork
+
+These rules govern R3Code work, including delegated tasks. The upstream guide below applies within that scope. Its client-parity, shared-logic and dev-server defaults do not expand a fork task into other clients or a live deployment.
+
+## Scope and safety
+
+1. **Start in `apps/web`.** Keep features under `src/components/harness` or `src/components/r3code`, the shell under `r3code`, and optional read-only host analysis under `studio`. Use existing RPCs and tolerate missing data on an unmodified official host. Keep upstream UI hooks small.
+2. **Core is frozen by default.** A core change needs a concrete requirement that cannot be met at those boundaries. Explain why, isolate the implementation in `apps/server/src/r3code` where possible, test failures and recovery, and review the complete upstream delta. Do not expand other clients or shared schemas for convenience. Preserve authentication, permissions, checkout locks, checkpoint ordering and T3 Connect. Run `bash .github/scripts/check-r3code-core.sh` on the final commit before push. See the [review procedure](docs/operations/r3code.md).
+3. **Development and deployment are separate.** A push, DMG update, or Studio change gives no permission to replace or restart the host. Never edit the live launcher, service definition, database, pairing, relay, Tailscale configuration, home project or ignored env files as part of development. Never bake in origins. Use a temporary project and isolated data for tests. No unbounded scans of a home directory, mounts or unrelated projects.
+4. **On a stall, read the [incident checklist](docs/operations/r3code.md) first.** Check HTML, JS, environment API and actual provider progress separately. Before any authorized restart, identify in-flight work, checkpoint backlog, start attempt counts, cancellations and a rollback path. Never restart in a loop, replay requests blindly, bypass the queue, or treat a missing checkpoint as saved. Pass these limits to every worker.
+
+## R3Code fork workflow
+
+- Commit R3Code work in small, focused commits as it progresses. When the task is complete and its tests pass, push `main`.
+- Pushing `main` triggers `.github/workflows/r3code-release.yml`. It auto-bumps the R3Code patch version when needed, builds and signs the macOS app, and updates the GitHub Release (`r3code-vX.Y.Z`) with `R3Code.dmg`, `R3Code.app.tar.gz`, its signature, and `latest.json`. Do not manually create a release unless the workflow failed or the user asked.
+- Add `[skip release]` to the commit subject only for changes that should not ship an R3Code build (for example docs or CI-only edits).
+- The updater signing key lives outside the repository at `~/.config/r3code/updater/minisign.pem` and in the `R3CODE_UPDATER_KEY` GitHub Actions secret. Never commit the private key.
+
 # T3 Code
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot) and serves web, desktop, and mobile clients.
@@ -158,10 +176,3 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
-
-## R3Code fork workflow
-
-- Commit R3Code work in small, focused commits as it progresses. When the task is complete and its tests pass, push `main`.
-- Pushing `main` triggers `.github/workflows/r3code-release.yml`. It auto-bumps the R3Code patch version when needed, builds and signs the macOS app, and updates the GitHub Release (`r3code-vX.Y.Z`) with `R3Code.dmg`, `R3Code.app.tar.gz`, its signature, and `latest.json`. Do not manually create a release unless the workflow failed or the user asked.
-- Add `[skip release]` to the commit subject only for changes that should not ship an R3Code build (for example docs or CI-only edits).
-- The updater signing key lives outside the repository at `~/.config/r3code/updater/minisign.pem` and in the `R3CODE_UPDATER_KEY` GitHub Actions secret. Never commit the private key.
