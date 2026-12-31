@@ -19,6 +19,15 @@ const answers = (...values: Array<boolean | null>) => {
 describe("web runtime relay telemetry policy", () => {
   it.each([
     {
+      surface: "R3Code with a previously saved Full tier and a consenting host",
+      desktopBridge: undefined,
+      location: new URL("tauri://localhost"),
+      r3code: { relayUrl: "https://relay.example.test" },
+      server: true,
+      tier: "full" as const,
+      exports: false,
+    },
+    {
       surface: "desktop opt-out",
       desktopBridge: { getRelayTelemetryEnabled: () => false },
       exports: false,
@@ -68,6 +77,7 @@ describe("web runtime relay telemetry policy", () => {
     vi.stubEnv("VITE_HOSTED_APP_URL", "https://app.example.test");
     vi.stubGlobal("window", {
       desktopBridge,
+      r3code: "r3code" in surface ? surface.r3code : undefined,
       location: "location" in surface ? surface.location : undefined,
     });
     const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 202 }));
@@ -79,6 +89,11 @@ describe("web runtime relay telemetry policy", () => {
     if ("server" in surface) publicConfig.setServerRelayTelemetry(surface.server);
     // Relay traces also need this device's own telemetry level.
     publicConfig.setClientTelemetryTier("tier" in surface ? surface.tier : "minimal");
+    if ("r3code" in surface) {
+      expect(publicConfig.getClientTelemetryTier()).toBe("off");
+      expect(publicConfig.resolveCloudPublicConfig().relayUrl).toBe(surface.r3code?.relayUrl);
+      expect(publicConfig.resolveRelayTracingConfig()).toBeNull();
+    }
     const userSpans: Array<string> = [];
 
     try {

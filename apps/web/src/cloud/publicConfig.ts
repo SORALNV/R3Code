@@ -82,7 +82,7 @@ let desktopRelayTelemetry: boolean | null = null;
 let serverRelayTelemetry: boolean | null = null;
 
 // This device's telemetry choice. Unknown until it loads, and nothing is sent until then.
-let clientTelemetryTier: TelemetryTier | null = null;
+let clientTelemetryTier: TelemetryTier | null = r3 ? "off" : null;
 
 /** Relay traces need this device's choice and the permission of its server or desktop shell. */
 export const relayTracingConsent = makeConsent(
@@ -98,7 +98,7 @@ export function setServerRelayTelemetry(allowed: boolean | null): void {
 }
 
 export function setClientTelemetryTier(tier: TelemetryTier | null): void {
-  clientTelemetryTier = tier;
+  clientTelemetryTier = r3 ? "off" : tier;
   relayTracingConsent.update();
 }
 
@@ -113,6 +113,7 @@ export function setClientLabsReader(read: () => ReadonlyArray<string>): void {
 export const getClientLabs = () => (clientTelemetryTier === "full" ? readClientLabs() : []);
 
 export function relayTelemetryEnabled(): boolean | null {
+  if (r3) return false;
   if (typeof window === "undefined") return true;
   if (window.desktopBridge) {
     desktopRelayTelemetry ??= window.desktopBridge.getRelayTelemetryEnabled();

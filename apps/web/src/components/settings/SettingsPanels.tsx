@@ -3,6 +3,8 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { r3 } from "../r3code/runtime";
+import { SecuritySettings } from "../r3code/SecuritySettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -1328,8 +1330,8 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
-        <TelemetrySettings />
+      <SettingsSection id="privacy" title={r3 ? gt`Security & privacy` : gt`Privacy & telemetry`}>
+        {r3 ? <SecuritySettings /> : <TelemetrySettings />}
       </SettingsSection>
     </SettingsPageContainer>
   );
