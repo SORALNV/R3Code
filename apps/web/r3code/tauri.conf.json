@@ -1,7 +1,7 @@
 {
   "productName": "R3Code",
   "identifier": "io.github.soralnv.r3code",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "app": {
     "windows": [],
     "security": { "capabilities": [] }
