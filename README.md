@@ -97,7 +97,7 @@ R3Code が Tailscale のホスト（`*.ts.net`）へ接続している場合は�
 
 ## 開発・ビルド・自動リリース
 
-Apple Silicon Mac（Xcode 27 / Swift 6.4、Rust、Node / pnpm）でルートディレクトリからビルドできます。
+Apple Silicon Mac（Xcode 26 / Swift 6.2、Rust、Node / pnpm）でルートディレクトリからビルドできます。
 
 ```sh
 ./apps/web/r3code/package.sh

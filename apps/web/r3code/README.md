@@ -141,7 +141,7 @@ Context・Stats の棒グラフ、Agents の時間軸、Trajectory のレーン�
 
 ## ビルド
 
-Apple Silicon の Mac で Xcode 27 以降、Swift 6.4 以降、Rust、リポジトリ指定の Node と pnpm を用意し、依存関係をインストールしたリポジトリのルートで実行します。
+Apple Silicon の Mac で Xcode 26 以降、Swift 6.2 以降、Rust、リポジトリ指定の Node と pnpm を用意し、依存関係をインストールしたリポジトリのルートで実行します。
 
 ```sh
 ./apps/web/r3code/package.sh

@@ -25,7 +25,7 @@ concurrency:
 jobs:
   release:
     name: Build and publish R3Code
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       GIT_TERMINAL_PROMPT: "0"
