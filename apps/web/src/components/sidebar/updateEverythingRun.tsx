@@ -21,7 +21,11 @@ import { type M, mSource, msg } from "gt-react";
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { desktopUpdateStateAtom, readRunningAppVersion } from "~/state/desktopUpdate";
+import {
+  desktopUpdateStateAtom,
+  getDesktopUpdateBridge,
+  readRunningAppVersion,
+} from "~/state/desktopUpdate";
 import { serverEnvironment } from "~/state/server";
 import { resolveVersionMismatch } from "~/versionSkew";
 import {
@@ -464,7 +468,7 @@ export function startDesktopUpdateLaunchNotice(m: M = mSource): () => void {
   const saved = takeSavedUpdateEverythingResult();
   if (saved) {
     const handedOff = saved.handedOff ?? [];
-    void readRunningAppVersion(window.desktopBridge).then((appVersion) =>
+    void readRunningAppVersion(getDesktopUpdateBridge()).then((appVersion) =>
       showUpdateEverythingResult(
         { ...saved, restarting: handedOff.map((server) => server.label) },
         m,

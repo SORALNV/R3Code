@@ -11,8 +11,19 @@ import { msg } from "gt-react";
 import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 
 import { APP_VERSION } from "../branding";
+import { r3codeUpdateBridge } from "../components/r3code/update";
 
-type DesktopUpdateBridge = Pick<DesktopBridge, "getUpdateState" | "onUpdateState">;
+export type DesktopUpdateBridge = Pick<
+  DesktopBridge,
+  | "getUpdateState"
+  | "onUpdateState"
+  | "checkForUpdate"
+  | "downloadUpdate"
+  | "installUpdate"
+  | "openExternal"
+>;
+
+export type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
 
 const INITIAL_STATE_READ_ATTEMPT_COUNT = 3;
 
@@ -34,8 +45,14 @@ export class DesktopUpdateStateReadError extends Schema.TaggedError<DesktopUpdat
   }
 }
 
-function getDesktopUpdateBridge(): DesktopUpdateBridge | undefined {
-  return typeof window === "undefined" ? undefined : window.desktopBridge;
+export function getDesktopUpdateBridge(): DesktopUpdateBridge | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.desktopBridge ?? r3codeUpdateBridge;
+}
+
+export function getDesktopUpdateShell(): DesktopUpdateShell | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.desktopBridge ?? r3codeUpdateBridge;
 }
 
 function createDesktopUpdateStateAtom(getBridge: () => DesktopUpdateBridge | undefined) {

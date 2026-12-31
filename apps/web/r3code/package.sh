@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Requires Apple Silicon macOS"; exit 1; }
 if [[ $# == 0 ]]; then
-  T3CODE_WEB_SOURCEMAP=0 pnpm --dir .. run build
+  T3CODE_WEB_SOURCEMAP=0 T3CODE_DESKTOP_UPDATE_REPOSITORY=SORALNV/R3Code pnpm --dir .. run build
   frontend=../dist
 else
   frontend=$1
@@ -52,8 +52,9 @@ add CFBundleDisplayName R3Code
 add CFBundleExecutable R3Code
 add CFBundlePackageType APPL
 add CFBundleIconFile R3Code.icns
-add CFBundleVersion 21
-add CFBundleShortVersionString "$(plutil -extract version raw tauri.conf.json)"
+add CFBundleVersion 22
+version=$(plutil -extract version raw tauri.conf.json)
+add CFBundleShortVersionString "$version"
 add LSMinimumSystemVersion "$MACOSX_DEPLOYMENT_TARGET"
 add NSHumanReadableCopyright "R3Code · Unofficial client based on T3 Code"
 add NSLocalNetworkUsageDescription "Connect to a remote T3 Code host you pair on your private network."
@@ -74,4 +75,24 @@ hdiutil verify -quiet "$stage/R3Code.dmg"
 if [[ -d target/bundle/R3Code.app ]]; then mv target/bundle/R3Code.app "$stage/previous.app"; fi
 mv "$app" target/bundle/
 mv "$stage/R3Code.dmg" target/bundle/
-du -sh target/bundle/R3Code.*
+archive=target/bundle/R3Code.app.tar.gz
+python3 - "$archive" target/bundle/R3Code.app <<'PY'
+import sys, tarfile
+archive, app = sys.argv[1], sys.argv[2]
+with tarfile.open(archive, "w:gz") as tar:
+    tar.add(app, arcname="R3Code.app")
+PY
+key="${R3CODE_UPDATER_KEY:-$HOME/.config/r3code/updater/minisign.pem}"
+if [[ -f "$key" ]]; then
+  python3 updater_signing.py sign --key "$key" --version "$version" \
+    --file "$archive" --sig "$archive.sig"
+  url="https://github.com/SORALNV/R3Code/releases/download/r3code-v${version}/R3Code.app.tar.gz"
+  manifest_args=(manifest --version "$version" --url "$url" --sig "$archive.sig" --out target/bundle/latest.json)
+  if [[ -n "${R3CODE_RELEASE_NOTES_FILE:-}" ]]; then
+    manifest_args+=(--notes-file "$R3CODE_RELEASE_NOTES_FILE")
+  fi
+  python3 updater_signing.py "${manifest_args[@]}"
+else
+  echo "warning: updater key not found at $key; skipped R3Code.app.tar.gz.sig and latest.json" >&2
+fi
+du -sh target/bundle/R3Code.* target/bundle/latest.json 2>/dev/null || true

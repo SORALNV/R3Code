@@ -146,7 +146,25 @@ Apple Silicon の Mac で Xcode 26 以降、Swift 6.2 以降、Rust、リポジ�
 
 Web 単体は `pnpm --dir apps/web run build` で `apps/web/dist` に出力されます。既にビルド済みなら `./apps/web/r3code/package.sh ../dist` で再利用できます。引数はスクリプトのあるディレクトリからの相対パスまたは絶対パスです。
 
-成果物は `apps/web/r3code/target/bundle/R3Code.app` と `R3Code.dmg` です。ローカル検証用のアドホック署名です。一般配布に向けた Developer ID 署名と Apple の公証は行いません。公式アプリの自動更新は適用されません。
+成果物は `apps/web/r3code/target/bundle/R3Code.app`、`R3Code.dmg`、`R3Code.app.tar.gz` です。ローカル検証用のアドホック署名です。一般配布に向けた Developer ID 署名と Apple の公証は行いません。公式アプリの自動更新は適用されません。
+
+## アップデート
+
+サイドバー下部の更新ボタンから、更新の確認、ダウンロード、確認ダイアログを経てインストールと再起動まで行えます。更新元は GitHub Release の `latest.json` と `R3Code.app.tar.gz` です。公開鍵は `tauri.conf.json` の `plugins.updater.pubkey` に埋め込み、ダウンロードしたアーカイブの署名をインストール前に検証します。
+
+署名鍵はリポジトリに置かず、既定では `~/.config/r3code/updater/minisign.pem` に保存します。初回のみ次のように生成します。
+
+```sh
+python3 apps/web/r3code/updater_signing.py keygen --key ~/.config/r3code/updater/minisign.pem
+```
+
+表示された公開鍵を `tauri.conf.json` の `plugins.updater.pubkey` に設定します。鍵を紛失すると既存ユーザーへ更新を配信できなくなるため、安全な場所に保管してください。`package.sh` は鍵がある場合、アーカイブの署名と `latest.json` を生成します。リリースノートは `R3CODE_RELEASE_NOTES_FILE` で Markdown ファイルを渡すと `latest.json` に反映されます。
+
+```sh
+R3CODE_RELEASE_NOTES_FILE=notes.md ./apps/web/r3code/package.sh
+```
+
+公開時は `R3Code.dmg`、`R3Code.app.tar.gz`、`R3Code.app.tar.gz.sig`、`latest.json` を同じ Release に添付します。アプリは `https://github.com/SORALNV/R3Code/releases/latest/download/latest.json` を参照します。既存の 0.2.6 以前には自動更新の仕組みがないため、0.2.7 は手動で一度入れ替える必要があります。
 
 ## 検証
 
@@ -167,10 +185,10 @@ DYLD_LIBRARY_PATH="$PWD/auth/.build/release" MACOSX_DEPLOYMENT_TARGET=14.0 cargo
 | `src/components/`         | `ChatView.tsx` にタブとバーを配置。`Sidebar.tsx` に Analytics を配置。 `HostedEmptyState.tsx` は R3Code のときだけ専用ホームを表示                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `src/components/harness/` | `Agents.tsx`, `Analytics.tsx`, `WorkInsights.tsx`, `DatasetPanel.tsx`, `ExportButton.tsx`, `ContextEfficiency.tsx`, `Telemetry.tsx`, `metrics.ts`, `usage.ts`, `records.ts`, `studioData.ts`, `Stats.tsx`, `SpeedChart.tsx`, `SpeedDetails.tsx`, `speedCurve.ts`, `sources.tsx`, `sourceModel.ts`, `turnStats.ts`, `ContextView.tsx`, `contextData.ts`, `contextModel.ts`, `parts.tsx`, `zoom.tsx`, `TrajectoryView.tsx`, `Swimlanes.tsx`, `lanes.ts`, `EventRows.tsx`, `trajectory.ts`, `harness.test.ts`, `Harness.browser.test.tsx` |
 | `src/components/usage/`   | `UsageProviderChart.tsx` に拡大操作を追加                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `src/components/r3code/`  | `Home.tsx`, `Account.tsx`, `runtime.ts`, `update.ts`, `update.test.ts`, `deviceProof.ts`, `session.ts`, `session.test.ts`                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `src/speech/`             | `appleSpeech.ts`, `browserVoiceInput.ts`, `voiceConsent.ts` で R3Code の Apple Speech を接続                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `src/`                    | `index.css`, `branding.ts`, `hostedPairing.ts`, `cloud/dpop.ts`, `cloud/publicConfig.ts`, `cloud/managedAuth.tsx`, `routes/__root.tsx` でリモート起動と既存の接続処理を連携                                                                                                                                                                                                                                                                                                                                                            |
-| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `icon.swift`, `package.sh`, `src/speech.rs`, `.gitignore`, `README.md`                                                                                                                                                                                                                                                                                                                                                        |
+| `r3code/`                 | `Cargo.toml`, `Cargo.lock`, `build.rs`, `tauri.conf.json`, `bridge.js.in`, `src/main.rs`, `src/auth.rs`, `src/updater.rs`, `updater_signing.py`, `icon.swift`, `package.sh`, `src/speech.rs`, `.gitignore`, `README.md`                                                                                                                                                                                                                                                                                                                |
 | `r3code/auth/`            | `Package.swift`, `Package.resolved`, `Sources/Connect/Connect.swift`, `Sources/Connect/DeviceProof.swift`                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## 表示値の読み方

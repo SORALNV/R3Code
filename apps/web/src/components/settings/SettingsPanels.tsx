@@ -75,7 +75,11 @@ import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
-import { useDesktopUpdateState, useRunningAppVersion } from "../../state/desktopUpdate";
+import {
+  getDesktopUpdateBridge,
+  useDesktopUpdateState,
+  useRunningAppVersion,
+} from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
   getTextGenerationModelOptionsByInstance,
@@ -232,7 +236,7 @@ function AboutVersionSection() {
     ).length;
 
   const handleButtonClick = async () => {
-    const bridge = window.desktopBridge;
+    const bridge = getDesktopUpdateBridge();
     if (!bridge) return;
 
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";

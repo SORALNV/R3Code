@@ -1,6 +1,6 @@
 [package]
 name = "r3code"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2021"
 publish = false
 
@@ -12,7 +12,10 @@ tauri-build = "2.8"
 [dependencies]
 tauri = { version = "2.13", default-features = false, features = ["wry", "custom-protocol"] }
 open = "5"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-updater = "2.14"
+time = { version = "0.3", features = ["formatting"] }
 
 [profile.release]
 strip = true

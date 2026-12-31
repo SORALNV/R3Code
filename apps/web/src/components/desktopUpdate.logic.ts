@@ -8,6 +8,7 @@ import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
+import { r3 } from "./r3code/runtime";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
@@ -27,7 +28,9 @@ function desktopReleaseRepositoryUrl(repository: string | undefined): string {
   const releaseRepository =
     isValidRepositorySegment(owner) && isValidRepositorySegment(name) && extra.length === 0
       ? configuredRepository
-      : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
+      : r3
+        ? "SORALNV/R3Code"
+        : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
   return `https://github.com/${releaseRepository}/releases`;
 }
 

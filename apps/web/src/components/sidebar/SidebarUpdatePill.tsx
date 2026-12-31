@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
 import * as Schema from "effect/Schema";
 import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
@@ -15,7 +15,13 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
-import { useDesktopUpdateState } from "../../state/desktopUpdate";
+import {
+  type DesktopUpdateBridge,
+  getDesktopUpdateBridge,
+  getDesktopUpdateShell,
+  useDesktopUpdateState,
+} from "../../state/desktopUpdate";
+import { r3codeUpdateBridge } from "../r3code/update";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -98,12 +104,14 @@ function resolveSidebarUpdatePresentation({
   run,
   isDownloading,
   showCheckIcon,
+  showIdleArrow,
 }: {
   readonly action: ReturnType<typeof resolveDesktopUpdateButtonAction>;
   readonly showsEverything: boolean;
   readonly run: UpdateEverythingRun | null;
   readonly isDownloading: boolean;
   readonly showCheckIcon: boolean;
+  readonly showIdleArrow: boolean;
 }) {
   const showUpdateDetails = action !== "none" || showsEverything || run !== null || isDownloading;
   const iconStatus: DesktopUpdateStatusIconState = showCheckIcon
@@ -120,7 +128,9 @@ function resolveSidebarUpdatePresentation({
             ? "downloaded"
             : action === "download"
               ? "available"
-              : "idle";
+              : showIdleArrow
+                ? "arrow"
+                : "idle";
 
   return {
     iconStatus,
@@ -158,7 +168,7 @@ const toastUpdateError: ReportLocalUpdateError = (title, description) => {
 };
 
 export async function downloadLocalUpdate(
-  bridge: DesktopBridge,
+  bridge: DesktopUpdateBridge,
   {
     notifyDownloaded,
     reportError = toastUpdateError,
@@ -184,7 +194,7 @@ export async function downloadLocalUpdate(
 }
 
 export async function installLocalUpdate(
-  bridge: DesktopBridge,
+  bridge: DesktopUpdateBridge,
   expectedVersion: string,
   reportError: ReportLocalUpdateError = toastUpdateError,
 ): Promise<boolean> {
@@ -209,7 +219,7 @@ export async function installLocalUpdate(
 }
 
 export async function confirmAndInstallLocalUpdate(
-  bridge: DesktopBridge,
+  bridge: DesktopUpdateBridge,
   state: DesktopUpdateState,
 ) {
   const version = state.downloadedVersion;
@@ -352,12 +362,19 @@ function SidebarUpdateControl() {
     isChecking: updateStatus === "checking" || isCheckingProviders,
     prefersReducedMotion,
   });
+  const showIdleUpdateButton =
+    r3codeUpdateBridge !== undefined &&
+    state?.enabled === true &&
+    state.status !== "manual" &&
+    action === "none" &&
+    !isDownloading;
   const { iconStatus, showUpdateDetails, showUpdateIconState } = resolveSidebarUpdatePresentation({
     action,
     showsEverything: runsEverything,
     run,
     isDownloading,
     showCheckIcon,
+    showIdleArrow: showIdleUpdateButton,
   });
   const idleTooltip =
     !showUpdateDetails && !showCheckIcon
@@ -396,7 +413,7 @@ function SidebarUpdateControl() {
   }
 
   const handleAction = async () => {
-    const bridge = window.desktopBridge;
+    const bridge = getDesktopUpdateBridge();
     if (isInteractionDisabled) return;
 
     if (confirmsEverything) {
@@ -467,7 +484,7 @@ function SidebarUpdateControl() {
 
   const runEverything = async () => {
     if (!everything.hasUpdates && localUpdateVersion === null) return;
-    const bridge = window.desktopBridge;
+    const bridge = getDesktopUpdateBridge();
     setIsConfirmingEverything(false);
     setIsActionPending(true);
     const result = await settlePromise(() =>
@@ -526,7 +543,7 @@ function SidebarUpdateControl() {
       ]}
       releaseNotes={
         localUpdateVersion !== null && state && state.releaseNotes.length > 0 ? (
-          <SidebarUpdateReleaseNotes embedded shell={window.desktopBridge} state={state} />
+          <SidebarUpdateReleaseNotes embedded shell={getDesktopUpdateShell()} state={state} />
         ) : null
       }
       restarts={everything.restarts}
@@ -536,13 +553,13 @@ function SidebarUpdateControl() {
   );
 
   const canRetryUpdateCheck =
-    isElectron &&
+    getDesktopUpdateBridge() !== undefined &&
     state?.enabled === true &&
     (state.status === "error" || providerCheckFailed) &&
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
-  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
+  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon || showIdleUpdateButton) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
@@ -573,7 +590,7 @@ function SidebarUpdateControl() {
             {...(run.localVersion === null &&
             action === "install" &&
             localUpdateVersion !== null &&
-            window.desktopBridge
+            getDesktopUpdateBridge()
               ? {
                   onRestart: async () => {
                     saveUpdateEverythingResult({
@@ -583,7 +600,8 @@ function SidebarUpdateControl() {
                       failures: [],
                       restarting: [],
                     });
-                    if (!(await installLocalUpdate(window.desktopBridge!, localUpdateVersion))) {
+                    const bridge = getDesktopUpdateBridge();
+                    if (!bridge || !(await installLocalUpdate(bridge, localUpdateVersion))) {
                       clearSavedUpdateEverythingResult();
                     }
                   },
@@ -715,7 +733,7 @@ function SidebarUpdateControl() {
                 side="top"
                 tooltipStyle
               >
-                <SidebarUpdateReleaseNotes shell={window.desktopBridge} state={state} />
+                <SidebarUpdateReleaseNotes shell={getDesktopUpdateShell()} state={state} />
               </PopoverPopup>
             ) : null}
           </Popover>

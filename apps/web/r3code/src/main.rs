@@ -1,5 +1,6 @@
 mod auth;
 mod speech;
+mod updater;
 
 use std::{borrow::Cow, path::PathBuf};
 use tauri::{
@@ -45,6 +46,7 @@ fn main() {
     let mut context = tauri::generate_context!();
     context.set_assets(Box::new(Frontend(resources)));
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .menu(|app| {
             let menu = Menu::default(app)?;
             let connection = SubmenuBuilder::new(app, "Connection")
@@ -79,9 +81,12 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             auth::connect,
             speech::speech,
-            speech::transcribe
+            speech::transcribe,
+            updater::r3_update,
+            open_external
         ])
         .setup(|app| {
+            app.manage(updater::UpdaterHandle::new(app.handle()));
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("R3Code · Unofficial remote client")
                 .inner_size(1220., 820.)
@@ -112,6 +117,15 @@ fn main() {
         })
         .run(context)
         .expect("could not launch R3Code");
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let parsed = Url::parse(&url).map_err(|error| error.to_string())?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return Err("Only http and https links can be opened.".into());
+    }
+    open::that(parsed.as_str()).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

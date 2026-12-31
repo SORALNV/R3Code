@@ -15,6 +15,17 @@ if (window === window.top && location.protocol === "tauri:" && location.hostname
         transcribe: ({ locale, pcm }) =>
           window.__TAURI_INTERNALS__.invoke("transcribe", pcm, { headers: { "x-locale": locale } }),
       }),
+      openExternal: (url) => window.__TAURI_INTERNALS__.invoke("open_external", { url }),
+      update: Object.freeze({
+        state: () => window.__TAURI_INTERNALS__.invoke("r3_update", { action: "state" }),
+        check: () => window.__TAURI_INTERNALS__.invoke("r3_update", { action: "check" }),
+        download: () => window.__TAURI_INTERNALS__.invoke("r3_update", { action: "download" }),
+        install: (expectedVersion) =>
+          window.__TAURI_INTERNALS__.invoke("r3_update", {
+            action: "install",
+            ...(expectedVersion === undefined ? {} : { expectedVersion }),
+          }),
+      }),
     }),
   });
 }

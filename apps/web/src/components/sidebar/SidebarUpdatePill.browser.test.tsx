@@ -14,12 +14,24 @@ import type { UpdateEverythingRow } from "./updateEverything.logic";
 
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>();
+  const r3 = {
+    check: null as null | (() => Promise<{ checked: boolean; state: DesktopUpdateState }>),
+    download: null as
+      | null
+      | (() => Promise<{ accepted: boolean; completed: boolean; state: DesktopUpdateState }>),
+    install: null as
+      | null
+      | ((
+          version?: string,
+        ) => Promise<{ accepted: boolean; completed: boolean; state: DesktopUpdateState }>),
+  };
   return {
     version: 0,
     isElectron: true,
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
+    r3,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -37,6 +49,16 @@ vi.mock("../../state/desktopUpdate", async (importOriginal) => ({
     mocks.subscribe,
     () => mocks.update,
   ),
+}));
+vi.mock("../r3code/update", () => ({
+  r3codeUpdateBridge: {
+    getUpdateState: async () => mocks.update,
+    onUpdateState: () => () => {},
+    checkForUpdate: () => mocks.r3.check!(),
+    downloadUpdate: () => mocks.r3.download!(),
+    installUpdate: (version?: string) => mocks.r3.install!(version),
+    openExternal: async () => true,
+  },
 }));
 vi.mock("../../env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../env")>()),
@@ -237,5 +259,76 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       footer.getBoundingClientRect().right,
     );
+  });
+});
+
+describe("SidebarUpdatePill in R3Code", () => {
+  it("checks, downloads and installs from the sidebar arrow without desktopBridge", async () => {
+    const idle: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "idle",
+      channel: "latest",
+      currentVersion: "0.2.7",
+      availableVersion: null,
+    };
+    setup(idle, { isElectron: false });
+    const checked: DesktopUpdateState = {
+      ...idle,
+      status: "available",
+      availableVersion: "0.2.8",
+      releaseNotes: [{ version: "0.2.8", items: ["In-app updates."], totalItems: 1 }],
+    };
+    const downloaded: DesktopUpdateState = {
+      ...checked,
+      status: "downloaded",
+      downloadedVersion: "0.2.8",
+      downloadPercent: 100,
+    };
+    mocks.r3.check = vi.fn(async () => {
+      mocks.update = checked;
+      mocks.notify();
+      return { checked: true, state: checked };
+    });
+    mocks.r3.download = vi.fn(async () => {
+      mocks.update = downloaded;
+      mocks.notify();
+      return { accepted: true, completed: true, state: downloaded };
+    });
+    let installedVersion: string | undefined;
+    const install = vi.fn(async (version?: string) => {
+      installedVersion = version;
+      return { accepted: true, completed: true, state: downloaded };
+    });
+    mocks.r3.install = install;
+    await using screen = await render(
+      <>
+        <SidebarUpdatePill />
+        <ConfirmDialogHost />
+      </>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    await expect
+      .element(screen.getByRole("button", { name: /Update 0\.2\.8 ready to download/ }))
+      .toBeVisible();
+    expect(mocks.r3.check).toHaveBeenCalledOnce();
+
+    await userEvent.click(screen.getByRole("button", { name: /Update 0\.2\.8 ready to download/ }));
+    await expect
+      .element(
+        screen.getByRole("button", {
+          name: /Update 0\.2\.8 downloaded\. Click to restart and install/,
+        }),
+      )
+      .toBeVisible();
+    expect(mocks.r3.download).toHaveBeenCalledOnce();
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: /Update 0\.2\.8 downloaded\. Click to restart and install/,
+      }),
+    );
+    await userEvent.click(page.getByRole("button", { name: "Confirm" }));
+    await expect.poll(() => installedVersion).toBe("0.2.8");
   });
 });
