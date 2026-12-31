@@ -16,6 +16,7 @@ import {
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon, TicketIcon } from "lucide-react";
 import {
   createContext,
@@ -848,6 +849,63 @@ function PoolSection({
   );
 }
 
+const HTTP_QUOTA_DRIVER = ProviderDriverKind.make("http-quota");
+
+function quotaColor(source: { readonly id: string; readonly label: string }) {
+  if (/fireworks|nexus/i.test(`${source.id} ${source.label}`)) return "#ff6b35";
+  if (/mistral|vibe/i.test(`${source.id} ${source.label}`)) return "#fa520f";
+  return "var(--contrast-foreground)";
+}
+
+function httpQuotaPools(source: ReturnType<typeof collectHttpQuotaSources>[number], now: number) {
+  const accounts: LimitAccount[] = (source.quotaAccounts ?? []).map((account) => ({
+    key: `${source.key}:${account.id}`,
+    driver: HTTP_QUOTA_DRIVER,
+    displayName: account.label,
+    email: undefined,
+    plan: undefined,
+    accentColor: undefined,
+    environments: [],
+    sourceLabel: source.label,
+    redeem: null,
+    limits: {
+      checkedAt: source.checkedAt,
+      windows: account.windows.map((window) => ({ ...window })),
+    },
+  }));
+  return collectLimitPools(accounts, now);
+}
+
+function QuotaPoolSection({
+  source,
+  pool,
+  color,
+  now,
+}: {
+  readonly source: ReturnType<typeof collectHttpQuotaSources>[number];
+  readonly pool: LimitPool;
+  readonly color: string;
+  readonly now: number;
+}) {
+  const windows = displayLimitWindows(pool);
+  const accountLabels = pool.accounts
+    .map((account) => account.displayName)
+    .filter((label): label is string => Boolean(label));
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="text-sm font-medium text-foreground">{source.label}</h2>
+        {accountLabels.length > 0 ? (
+          <span className="text-xs text-muted-foreground">{accountLabels.join(" · ")}</span>
+        ) : null}
+      </div>
+      {windows.map((window) => (
+        <PoolWindowCard key={`${window.kind}:${window.id}`} pool={window} color={color} now={now} />
+      ))}
+    </section>
+  );
+}
+
 export function UsageLimitsPooled({
   presentations,
   now,
@@ -855,13 +913,15 @@ export function UsageLimitsPooled({
   readonly presentations: LimitPresentations;
   readonly now: number;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
+  const quotaPools = quotaSources.flatMap((source) =>
+    httpQuotaPools(source, now).map((pool) => ({ source, pool })),
+  );
+  const allPools = [...pools, ...quotaPools.map(({ pool }) => pool)];
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
@@ -887,6 +947,15 @@ export function UsageLimitsPooled({
             />
           </Fragment>
         ))}
+        {quotaPools.map(({ source, pool }) => (
+          <QuotaPoolSection
+            key={source.key}
+            source={source}
+            pool={pool}
+            color={quotaColor(source)}
+            now={now}
+          />
+        ))}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
@@ -895,41 +964,13 @@ export function UsageLimitsPooled({
               handle={segmentPopover}
               actions={segmentPopoverActions}
               payload={payload}
-              pools={pools}
+              pools={allPools}
               presentations={presentations}
               now={now}
             />
           ) : null
         }
       </Popover>
-      {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </section>
-      ))}
       {unplacedLinks.map((link) => (
         <section
           key={`${link.driver}:${link.url}`}
