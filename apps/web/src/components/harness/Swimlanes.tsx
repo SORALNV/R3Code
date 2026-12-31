@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { memo, useEffect, useLayoutEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
@@ -36,6 +36,16 @@ export const Swimlanes = memo(function Swimlanes({
     step: STEP_WIDTH,
     inset: 16,
   });
+  const startedAtEnd = useRef(false);
+  // Open on the newest input, model and tool instead of the oldest. Rows can arrive
+  // after mount, so wait for the first non-empty lane before scrolling.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scrolls the lane once its laid-out width exists.
+  useEffect(() => {
+    const node = view.current;
+    if (!node || startedAtEnd.current || steps.length === 0) return;
+    startedAtEnd.current = true;
+    node.scrollLeft = node.scrollWidth;
+  }, [steps.length, view]);
   const edges = stepEdges(steps, duration);
   const [range, setRange] = useState({ from: 0, to: 0, stride: 1 });
   const measure = useStableCallback(() => {

@@ -253,6 +253,11 @@ it.each([
   );
   await userEvent.click(screen.getByRole("button", { name: "Zoom in", exact: true }).first());
   const track = screen.container.querySelector<HTMLElement>('[style*="--zoom:"]')!;
+  const zoomed = track.getBoundingClientRect().width;
+  await userEvent.click(screen.getByRole("button", { name: "Zoom out", exact: true }).first());
+  expect(track.getBoundingClientRect().width).toBeLessThan(zoomed);
+  await userEvent.click(screen.getByRole("button", { name: "Zoom in", exact: true }).first());
+  expect(track.getBoundingClientRect().width).toBeCloseTo(zoomed, 0);
   const view = track.parentElement!;
   const bar =
     View === Agents

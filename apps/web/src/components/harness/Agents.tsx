@@ -12,7 +12,7 @@ import {
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -69,6 +69,15 @@ export function Agents({
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [clock, setClock] = useState(() => Date.now());
   const { view, track, zoomBy, showAll } = useZoom({ count: 1, step: 0 });
+  const startedAtEnd = useRef(false);
+  // Open on the newest agents at the bottom; the oldest are less useful on open.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scrolls once when the asynchronous agent rows arrive.
+  useEffect(() => {
+    const node = view.current;
+    if (!node || startedAtEnd.current || rows.length === 0) return;
+    startedAtEnd.current = true;
+    node.scrollTo({ top: node.scrollHeight });
+  }, [rows.length, view]);
 
   const running = rows.filter((row) => isAgentActive(row.agent)).length;
   const tick = useStableCallback(() => setClock(Date.now()));

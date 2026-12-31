@@ -51,8 +51,9 @@ export function useThreadRecords(thread: ScopedThreadRef, detailsOpen: boolean) 
   const history = useThreadHistory(thread);
   const index = indexTrajectory(rows);
   const windowed = history.hasMoreHistory || !!history.gaps?.length || index.deferred.length > 0;
+  // Stats and Context analyze the whole thread, not only the live window.
   const full = useEnvironmentQuery(
-    windowed ? records(thread, ["providerTurns", "runs", "attempts"]) : null,
+    windowed || detailsOpen ? records(thread, ["providerTurns", "runs", "attempts"]) : null,
   ).data;
   const nodeQuery = useEnvironmentQuery(
     full && (detailsOpen || full.providerTurns.length <= AUTO_NODE_TURN_LIMIT)
