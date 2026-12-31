@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useState } from "react";
+import { useThreadOutline } from "~/state/entities";
 import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -421,7 +422,11 @@ export function ContextView({
   const { points } = data;
   const info = useSourceInfo(thread.environmentId);
   const sourceOf = (point: ContextPoint) => data.sources.get(point.key) ?? null;
-  const latest = points.findLast((point) => point.kind === "turn");
+  const activeProviderThread = useThreadOutline(thread)?.projection.thread.activeProviderThreadId;
+  const latest = points.findLast(
+    (point) =>
+      point.kind === "turn" && (!activeProviderThread || point.thread === activeProviderThread),
+  );
   const latestSource = latest && sourceOf(latest);
   const used = latest?.used ?? context?.usedTokens ?? null;
   const max = latest?.max ?? context?.maxTokens ?? null;

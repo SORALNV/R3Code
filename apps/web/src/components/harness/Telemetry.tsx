@@ -116,8 +116,15 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
     keptProviderTurns(projection).findLast((t) => !provider || t.providerThreadId === provider);
   const { input, cached, hitRate, output, reasoning } = tokenDetails(context, turn);
   const data = useContextData(thread, 600);
-  const latest = data.points.findLast((point) => point.kind === "turn");
-  const max = context?.maxTokens || null;
+  const latest = data.points.findLast(
+    (point) => point.kind === "turn" && (!provider || point.thread === provider),
+  );
+  // Keep the header, breakdown and free space from the same snapshot. The live context can
+  // be newer than the latest finished turn while a turn is still running.
+  const used = latest?.used ?? context?.usedTokens ?? null;
+  const max = latest?.max ?? (context?.maxTokens || null);
+  const free =
+    max !== null && used !== null ? Math.max(0, max - used) : (context?.remainingTokens ?? null);
   const parts = [
     ...PARTS.flatMap((part) => {
       const value = latest?.parts?.[part];
@@ -132,15 +139,15 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
         ] as const,
       ];
     }),
-    [gt`Free`, max ? context?.remainingTokens : null, "bg-muted-foreground/10"] as const,
+    [gt`Free`, free, "bg-muted-foreground/10"] as const,
   ];
-  const threshold = context?.autoCompactThreshold;
+  const threshold = latest?.threshold ?? context?.autoCompactThreshold ?? null;
   return (
     <div className="space-y-3 text-xs tabular-nums">
       <div className="flex justify-between font-medium">
         <span>{gt`Context · Est.`}</span>
         <span className="font-mono">
-          {count(context?.usedTokens)} / {count(max)}
+          {count(used)} / {count(max)}
         </span>
       </div>
       <div className="flex h-2 overflow-hidden rounded-full bg-muted">
@@ -184,10 +191,10 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
           </div>
         ))}
       </dl>
-      {threshold && context ? (
+      {threshold != null && used !== null ? (
         <div className="flex justify-between border-t border-border pt-2">
           <span>{gt`Until auto-compact`}</span>
-          <span className="font-mono">{count(Math.max(0, threshold - context.usedTokens))}</span>
+          <span className="font-mono">{count(Math.max(0, threshold - used))}</span>
         </div>
       ) : null}
     </div>
