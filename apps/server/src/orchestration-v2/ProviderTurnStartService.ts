@@ -107,6 +107,7 @@ import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { joinWaitingSteers, restartSteerPrompt } from "./restartSteerPrompt.ts";
+import { isR3CodeSettingsThread, R3CODE_SETTINGS_INSTRUCTIONS } from "./settingsThread.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -2244,6 +2245,7 @@ export const layer: Layer.Layer<
         stoppedPullRequestWatches.length === 0
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
+        isR3CodeSettingsThread(projection.thread) ? R3CODE_SETTINGS_INSTRUCTIONS : "",
         scheduledContext,
       ]
         .filter((part) => part !== "")

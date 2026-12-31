@@ -16,12 +16,12 @@ export function AnalyticsLauncher({ thread }: { thread: ScopedThreadRef | null }
           <Button
             variant="ghost-muted"
             size="compact"
-            className="w-full justify-start pointer-coarse:mt-3 pointer-coarse:h-11"
+            className="w-full min-w-0 justify-start overflow-hidden pointer-coarse:mt-3 pointer-coarse:h-11"
           />
         }
       >
         <ChartNoAxesCombinedIcon />
-        {gt`Analytics`}
+        <span className="truncate">{gt`Analytics`}</span>
       </DialogTrigger>
       <DialogPopup className="h-[86dvh] max-w-4xl overflow-hidden">
         <div className="border-b border-border px-4 py-3">

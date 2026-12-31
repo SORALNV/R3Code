@@ -1,0 +1,132 @@
+import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { useRouter } from "@tanstack/react-router";
+import { MessageSquareTextIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { useState } from "react";
+
+import { newThreadId } from "~/lib/utils";
+import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
+import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { environmentServerConfigsAtom } from "~/state/server";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
+import { useScratchProject } from "~/hooks/useScratchProject";
+import { threadEnvironment } from "~/state/threads";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
+
+const SETTINGS_THREAD_TITLE = "R3Code Settings";
+const SETTINGS_THREAD_GROUP_ID = "r3code-settings";
+
+function findSettingsThread(
+  shells: ReadonlyArray<ReturnType<typeof useQuietThreadShells>[number]>,
+) {
+  return shells.find(
+    (shell) =>
+      shell.group?.id === SETTINGS_THREAD_GROUP_ID || shell.title.trim() === SETTINGS_THREAD_TITLE,
+  );
+}
+
+export function SettingsChatLauncher({ thread }: { thread: ScopedThreadRef | null }) {
+  const gt = useGT();
+  const router = useRouter();
+  const shells = useQuietThreadShells();
+  const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const projects = useProjects();
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const { openScratchProject } = useScratchProject();
+  const launch = useAtomCommand(threadEnvironment.launch, { reportFailure: true });
+  const [pending, setPending] = useState(false);
+
+  const existing = findSettingsThread(shells);
+
+  const open = async () => {
+    if (pending) return;
+    if (existing) {
+      await router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(scopeThreadRef(existing.environmentId, existing.id)),
+      });
+      return;
+    }
+    setPending(true);
+    try {
+      const environmentId =
+        thread?.environmentId ?? primaryEnvironmentId ?? environments[0]?.environmentId;
+      if (!environmentId) return;
+
+      const project =
+        (await openScratchProject(environmentId)) ??
+        projects.find(
+          (candidate) => candidate.environmentId === environmentId && candidate.archivedAt == null,
+        );
+      if (!project) return;
+
+      const config = configs.get(environmentId);
+      const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
+      const providers = config?.providers ?? [];
+      const projectSettings = resolveProjectSettings(settings, project.id, project);
+      const resolved = resolveNewThreadModelSelection({
+        defaultSelection: projectSettings.settings.defaultModelSelection ?? null,
+        fallbackSelection: settings.fallbackModelSelection ?? null,
+        providers,
+        now: Date.now(),
+        settings,
+        projectId: project.id,
+      });
+      const modelSelection =
+        resolved.selection ??
+        resolveProjectDefaultProviderModelSelection(providers, settings, project.id);
+      if (!modelSelection) {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not open settings chat`,
+          description: gt`No model is available yet. Configure a provider first.`,
+        });
+        return;
+      }
+
+      const threadId = newThreadId();
+      const result = await launch({
+        environmentId,
+        input: {
+          threadId,
+          projectId: project.id,
+          title: SETTINGS_THREAD_TITLE,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          group: { id: SETTINGS_THREAD_GROUP_ID, name: SETTINGS_THREAD_TITLE },
+        },
+      });
+      if (result._tag !== "Success") return;
+      await router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId },
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Button
+      variant="ghost-muted"
+      size="compact"
+      className="w-full min-w-0 justify-start overflow-hidden pointer-coarse:mt-3 pointer-coarse:h-11"
+      onClick={() => void open()}
+      disabled={pending}
+      aria-label={gt`Settings chat`}
+    >
+      <MessageSquareTextIcon />
+      <span className="truncate">{gt`Settings chat`}</span>
+    </Button>
+  );
+}

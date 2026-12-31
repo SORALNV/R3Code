@@ -6,6 +6,7 @@ import {
   OrchestratorMcpFailure,
 } from "@t3tools/contracts/orchestratorMcp";
 import { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
+import { ProviderInstanceMutation } from "@t3tools/contracts/providerInstance";
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
@@ -13,6 +14,7 @@ import {
   ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
@@ -49,6 +51,7 @@ const shared = {
     ThreadCommandExecutor.ThreadCommandExecutor,
     HostResources.HostResources,
     McpSignIn.McpSignIn,
+    SecureRandom.SecureRandom,
   ],
 };
 const Machine = Schema.Struct({
@@ -154,9 +157,37 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const SettingsReadTool = Tool.make("t3_settings_read", {
+  ...shared,
+  description:
+    "Read the environment's full T3/R3Code settings with credentials redacted, plus a guide to the settings, project, thread, theme and MCP tools. Call this before `t3_settings_update`.",
+  parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  success: Schema.Struct({
+    settings: Schema.Unknown,
+    guide: Schema.String,
+    clientSettingsKeys: Schema.Array(Schema.String),
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const SettingsUpdateTool = Tool.make("t3_settings_update", {
+  ...shared,
+  description:
+    "Change T3/R3Code settings. Pass a partial ServerSettingsPatch in `patch` (only fields to change), one `providerInstance` create/upsert/remove mutation, and/or a `clientSettingsPatch` for client-only settings (use keys from `t3_settings_read`'s clientSettingsKeys). Read `t3_settings_read` first. Secret values shown as dots are not writable; omit secret fields. Use project, thread, MCP and theme tools for those domains. Live full-access or default caller only.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    patch: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    providerInstance: Schema.optionalKey(ProviderInstanceMutation),
+    clientSettingsPatch: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+  success: Schema.Struct({ settings: Schema.Unknown }),
+}).annotate(Tool.Destructive, true);
+
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
+  SettingsReadTool,
+  SettingsUpdateTool,
   McpServersReadTool,
   McpServerUpdateTool,
 );

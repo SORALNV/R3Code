@@ -355,3 +355,54 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.effect("t3_settings_read redacts secrets and t3_settings_update applies a validated patch", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const read = yield* toolkit
+      .handle("t3_settings_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    const readResult = read.at(-1)?.result as
+      | {
+          readonly settings: { readonly cloudSpeechCredentials: { readonly openai: string } };
+          readonly guide: string;
+        }
+      | undefined;
+    expect(readResult?.guide).toContain("t3_settings_update");
+    expect(readResult?.settings.cloudSpeechCredentials.openai).not.toBe("sk-secret");
+
+    const updated = yield* toolkit
+      .handle("t3_settings_update", {
+        patch: { usageLimitPauseThresholdPercent: 15, autoResumeLimitedThreads: true },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(updated.at(-1)?.result).toMatchObject({
+      settings: {
+        usageLimitPauseThresholdPercent: 15,
+        autoResumeLimitedThreads: true,
+      },
+    });
+    const saved = yield* settings.getSettings;
+    expect(saved.usageLimitPauseThresholdPercent).toBe(15);
+    expect(saved.autoResumeLimitedThreads).toBe(true);
+
+    yield* toolkit
+      .handle("t3_settings_update", { clientSettingsPatch: { notificationMode: "notifications" } })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    const relayed = yield* settings.getSettings;
+    expect(relayed.r3codeClientSettingsPatch?.patch).toEqual({ notificationMode: "notifications" });
+    yield* toolkit
+      .handle("t3_settings_update", { patch: { r3codeClientSettingsPatch: null } })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect((yield* settings.getSettings).r3codeClientSettingsPatch ?? null).toBeNull();
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        settings: {
+          cloudSpeechCredentials: { openai: "sk-secret", xai: "", openrouter: "", elevenlabs: "" },
+        },
+      }),
+    ),
+  ),
+);
