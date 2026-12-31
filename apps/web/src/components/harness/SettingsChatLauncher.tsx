@@ -20,16 +20,15 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-
-const SETTINGS_THREAD_TITLE = "R3Code Settings";
-const SETTINGS_THREAD_GROUP_ID = "r3code-settings";
+import { R3CODE_SETTINGS_THREAD_GROUP_ID, R3CODE_SETTINGS_THREAD_TITLE } from "./settingsThread";
 
 function findSettingsThread(
   shells: ReadonlyArray<ReturnType<typeof useQuietThreadShells>[number]>,
 ) {
   return shells.find(
     (shell) =>
-      shell.group?.id === SETTINGS_THREAD_GROUP_ID || shell.title.trim() === SETTINGS_THREAD_TITLE,
+      shell.group?.id === R3CODE_SETTINGS_THREAD_GROUP_ID ||
+      shell.title.trim() === R3CODE_SETTINGS_THREAD_TITLE,
   );
 }
 
@@ -99,11 +98,11 @@ export function SettingsChatLauncher({ thread }: { thread: ScopedThreadRef | nul
         input: {
           threadId,
           projectId: project.id,
-          title: SETTINGS_THREAD_TITLE,
+          title: R3CODE_SETTINGS_THREAD_TITLE,
           modelSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
-          group: { id: SETTINGS_THREAD_GROUP_ID, name: SETTINGS_THREAD_TITLE },
+          group: { id: R3CODE_SETTINGS_THREAD_GROUP_ID, name: R3CODE_SETTINGS_THREAD_TITLE },
         },
       });
       if (result._tag !== "Success") return;

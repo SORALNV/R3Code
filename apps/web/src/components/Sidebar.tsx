@@ -1,5 +1,6 @@
 import { AnalyticsLauncher } from "./harness/AnalyticsLauncher";
 import { SettingsChatLauncher } from "./harness/SettingsChatLauncher";
+import { isR3CodeSettingsThread } from "./harness/settingsThread";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -1238,7 +1239,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
+  const allThreads = useQuietThreadShells(isSearchingThreads).filter(
+    (thread) => !isR3CodeSettingsThread(thread),
+  );
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads

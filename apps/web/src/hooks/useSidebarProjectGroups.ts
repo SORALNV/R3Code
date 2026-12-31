@@ -21,6 +21,7 @@ import { useProjects } from "../state/entities";
 import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import { withoutSettingsOnlyScratchGroup } from "../components/harness/settingsThread";
 import { useClientSettings } from "./useSettings";
 
 interface ProjectSortRankEntry {
@@ -187,6 +188,7 @@ export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<Env
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
+  const allThreads = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const unsortedGroups = buildSidebarProjectSnapshots(
     {
       projects: sortOrder === "manual" ? orderedProjects : projects,
@@ -198,5 +200,6 @@ export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<Env
     },
     resolve,
   );
-  return sortLogicalProjectsByRanks(unsortedGroups, ranks);
+  const groups = withoutSettingsOnlyScratchGroup(unsortedGroups, allThreads);
+  return sortLogicalProjectsByRanks(groups, ranks);
 }
