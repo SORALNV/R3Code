@@ -73,3 +73,19 @@ python3 apps/web/studio/vibe_source.py enable
 ```sh
 python3 apps/web/studio/vibe_source.py disable
 ```
+
+## Fireworks Nexus の利用枠
+
+Mac Studio で Nexus CLI がログイン済みの場合、Studio は Nexus の利用枠 API からプラン名、5時間枠と月間枠の使用率・リセット日時、従量課金の有無を照会します。認証情報は `~/.dsh/nexus/` の既存ファイルまたは macOS キーチェーンの Nexus 保存鍵を読み取り、T3 や Studio にコピーしません。成功時は60秒間、取得失敗時は20秒間だけメモリにキャッシュします。
+
+公式 T3 の HTTP quota source 対応版では、Studio のインストール後に次のコマンドで **Usage → Limits** にも表示できます。
+
+```sh
+python3 apps/web/studio/nexus_source.py enable
+```
+
+この操作は `~/.t3/userdata/settings.json` の `usageLimitSources` に `Fireworks Nexus` の取得先を追加します。T3 はホスト内の `http://127.0.0.1:18994/nexus-quota` を読み取ります。連携解除時や Studio のアンインストール前は次を実行します。
+
+```sh
+python3 apps/web/studio/nexus_source.py disable
+```

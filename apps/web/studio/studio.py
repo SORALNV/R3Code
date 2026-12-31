@@ -8,6 +8,7 @@ import os
 import pathlib
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -442,6 +443,57 @@ def quota_response(detail):
     return {"version": 1, "accounts": [account]}
 
 
+nexus_lock = threading.Lock()
+nexus_cache = None
+nexus_expiry = 0.0
+
+
+def nexus_budget():
+    global nexus_cache, nexus_expiry
+    with nexus_lock:
+        if time.monotonic() >= nexus_expiry:
+            nexus_cache = None
+            try:
+                response = subprocess.run(
+                    [sys.executable, "-I", "-B", str(ROOT / "nexus_quota.py")],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    cwd=HOME,
+                    check=True,
+                    timeout=12,
+                )
+                nexus_cache = json.loads(response.stdout)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+            nexus_expiry = time.monotonic() + (60 if nexus_cache else 20)
+        return nexus_cache
+
+
+def nexus_quota_response(detail):
+    account = {"id": "fireworks-nexus", "label": "Plan usage unavailable", "windows": []}
+    if detail:
+        account["label"] = detail.get("plan") or "Nexus"
+        if detail.get("payg"):
+            account["label"] += " · Pay-as-you-go enabled"
+        for key, window_id, kind, label in (
+            ("session", "nexus-session", "session", "5-hour"),
+            ("monthly", "nexus-monthly", "monthly", "Monthly"),
+        ):
+            window = detail.get(key)
+            if not isinstance(window, dict) or window.get("used") is None:
+                continue
+            item = {
+                "id": window_id,
+                "kind": kind,
+                "label": label,
+                "usedPercent": min(100, max(0, window["used"])),
+            }
+            if window.get("reset"):
+                item["resetsAt"] = window["reset"]
+            account["windows"].append(item)
+    return {"version": 1, "accounts": [account]}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -473,12 +525,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         # Only the official server on this host needs the T3 quota response.
         if (
-            self.path == "/vibe-quota"
+            self.path in ("/vibe-quota", "/nexus-quota")
             and self.headers.get("Host") == "127.0.0.1:18994"
             and not self.headers.get("X-Forwarded-For")
         ):
-            print("Vibe quota requested", flush=True)
-            return self.send(200, json.dumps(quota_response(vibe_budget())).encode())
+            if self.path == "/vibe-quota":
+                print("Vibe quota requested", flush=True)
+                body = quota_response(vibe_budget())
+            else:
+                print("Nexus quota requested", flush=True)
+                body = nexus_quota_response(nexus_budget())
+            return self.send(200, json.dumps(body).encode())
         if self.headers.get_all("Tailscale-User-Login") != [self.server.login]:
             return self.send(403)
         files = {
