@@ -116,11 +116,14 @@ type Usage = Pick<
  */
 function finalUsage(turn: ProviderTurn, record: TurnRecord | undefined): Usage | null {
   const usage = reportedUsage(turn);
-  if (!record || !turn.completedAt || record.output <= (usage?.outputTokens ?? 0)) return usage;
+  if (!record || !turn.completedAt) return usage;
+  const takeInput = record.input > (usage?.inputTokens ?? 0);
+  const takeOutput = record.output > (usage?.outputTokens ?? 0);
+  if (!takeInput && !takeOutput) return usage;
   return {
-    inputTokens: record.input,
-    cachedInputTokens: record.cached,
-    outputTokens: record.output,
+    ...usage,
+    ...(takeInput ? { inputTokens: record.input, cachedInputTokens: record.cached } : {}),
+    ...(takeOutput ? { outputTokens: record.output } : {}),
   };
 }
 

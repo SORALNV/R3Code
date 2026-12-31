@@ -6,11 +6,11 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useDeferredValue, useState } from "react";
 import { orchestrationEnvironment } from "~/state/orchestration";
-import { contextTimeline, needsDetail } from "./contextModel";
+import { contextTimeline, needsDetail, turnInputSeries } from "./contextModel";
 import { useThreadRecords } from "./records";
 import { threadSources } from "./sourceModel";
 import { useArchivedOutputs } from "./Studio";
-import { useContextBreakdowns } from "./studioData";
+import { useContextBreakdowns, useTurnRecords } from "./studioData";
 import { turnNumbers } from "./turnStats";
 
 const AT_ONCE = 8;
@@ -98,23 +98,30 @@ export function useContextData(thread: ScopedThreadRef, initialLimit = STEP) {
   });
   const details = useDeferredValue(useAtomValue(detailsAtom));
   const archivedOutputs = useArchivedOutputs(thread);
-  const breakdowns = useContextBreakdowns(
-    thread,
-    turns.some((turn) => turn.startedAt && !turn.completedAt),
-  );
+  const running = turns.some((turn) => turn.startedAt && !turn.completedAt);
+  const breakdowns = useContextBreakdowns(thread, running);
+  const turnRecords = useTurnRecords(thread, running);
+  const numbers = turnNumbers(turns, runs, attempts, rows);
   const timeline = contextTimeline({
     archivedOutputs,
     breakdowns,
     turns,
-    turnNumbers: turnNumbers(turns, runs, attempts, rows),
+    turnNumbers: numbers,
     rows,
     nodes,
     windowed,
     resolve: (item) => details.get(item.id) ?? undefined,
   });
+  const turnInputs = turnInputSeries({
+    turns,
+    turnNumbers: numbers,
+    rows,
+    records: turnRecords,
+  });
   const total = wanted.length;
   return {
     ...timeline,
+    turnInputs,
     rows,
     sources: threadSources(turns, runs, attempts, rows).byTurn,
     index,

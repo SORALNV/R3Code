@@ -6,7 +6,7 @@ import type {
   OrchestrationV2TurnItem as Item,
 } from "@t3tools/contracts/orchestrationV2";
 import { estimateTokens } from "./metrics";
-import type { ContextBreakdowns } from "./studioData";
+import type { ContextBreakdowns, TurnRecords } from "./studioData";
 import { describeItem } from "./trajectory";
 
 /** Bottom-to-top order of a context bar. */
@@ -533,3 +533,75 @@ export function contextTimeline({
 
 export type ContextPoint = ReturnType<typeof contextTimeline>["points"][number];
 export type ContextCall = ReturnType<typeof contextTimeline>["calls"][number];
+
+export type TurnInputPoint = {
+  readonly key: string;
+  readonly turn: number | null;
+  readonly itemId: string | null;
+  readonly total: number;
+  readonly cached: number | null;
+  readonly written: number;
+  readonly uncached: number;
+};
+
+/**
+ * Input tokens and cache hits per provider turn. Runs over every turn rather than only turns with
+ * a context-window snapshot, and prefers Studio's harness-log totals when T3 missed calls (such as
+ * Codex compactions or ACP cached input).
+ */
+export function turnInputSeries({
+  turns,
+  turnNumbers,
+  rows,
+  records,
+}: {
+  turns: readonly ProviderTurn[];
+  turnNumbers: ReadonlyMap<string, number>;
+  rows: readonly Row[];
+  records?: TurnRecords | null | undefined;
+}): TurnInputPoint[] {
+  const turnOfRun = new Map<string, string>();
+  for (const { item } of rows) {
+    if (item.runId && item.providerTurnId && !turnOfRun.has(item.runId)) {
+      turnOfRun.set(item.runId, item.providerTurnId);
+    }
+  }
+  const promptByTurn = new Map<string, string>();
+  for (const { item } of rows) {
+    if (item.type !== "user_message") continue;
+    const turnId = item.providerTurnId ?? turnOfRun.get(item.runId ?? "");
+    if (turnId && !promptByTurn.has(turnId)) promptByTurn.set(turnId, item.id);
+  }
+  const ordered = turns.toSorted(
+    (a, b) => (a.startedAt?.epochMilliseconds ?? 0) - (b.startedAt?.epochMilliseconds ?? 0),
+  );
+  const series: TurnInputPoint[] = [];
+  for (const turn of ordered) {
+    if (turn.turnTokenUsage?.localCommand) continue;
+    const reported =
+      turn.turnTokenUsage && turn.turnTokenUsage.usageStatus !== "unavailable"
+        ? turn.turnTokenUsage
+        : null;
+    const record = turn.completedAt ? records?.[turn.id] : undefined;
+    const takeRecord = !!record && record.input > (reported?.inputTokens ?? 0);
+    const total = takeRecord ? record.input : reported?.inputTokens;
+    if (total === undefined || total <= 0) continue;
+    const rawCached = takeRecord ? record.cached : reported?.cachedInputTokens;
+    const cached = rawCached === undefined ? null : Math.min(total, Math.max(0, rawCached));
+    const written = Math.min(
+      Math.max(0, total - (cached ?? 0)),
+      Math.max(0, reported?.cacheCreationTokens ?? 0),
+    );
+    const uncached = Math.max(0, total - (cached ?? 0) - written);
+    series.push({
+      key: turn.id,
+      turn: turnNumbers.get(turn.id) ?? null,
+      itemId: promptByTurn.get(turn.id) ?? null,
+      total,
+      cached,
+      written,
+      uncached,
+    });
+  }
+  return series;
+}

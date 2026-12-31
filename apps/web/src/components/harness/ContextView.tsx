@@ -422,7 +422,7 @@ export function ContextView({
   const { points } = data;
   const info = useSourceInfo(thread.environmentId);
   const sourceOf = (point: ContextPoint) => data.sources.get(point.key) ?? null;
-  const activeProviderThread = useThreadOutline(thread)?.projection.thread.activeProviderThreadId;
+  const activeProviderThread = useThreadOutline(thread)?.projection.thread?.activeProviderThreadId;
   const latest = points.findLast(
     (point) =>
       point.kind === "turn" && (!activeProviderThread || point.thread === activeProviderThread),
@@ -553,33 +553,32 @@ export function ContextView({
     };
   });
 
-  const turnInputs = points.flatMap((point) => {
-    const usage = point.turnUsage;
-    if (usage?.inputTokens === undefined) return [];
-    const cached = usage.cachedInputTokens ?? 0;
-    const written = usage.cacheCreationTokens ?? 0;
-    return [
-      {
-        point,
-        total: usage.inputTokens,
-        hit: usage.cachedInputTokens === undefined ? null : percent(cached, usage.inputTokens),
-        segments: [
-          { name: gt`Read from cache`, value: cached, color: "bg-chart-cache" },
-          { name: gt`Written to cache`, value: written, color: "bg-chart-tool" },
-          {
-            name: gt`Uncached input`,
-            value: Math.max(0, usage.inputTokens - cached - written),
-            color: "bg-blue-500",
-          },
-        ],
-      },
-    ];
+  const turnInputs = data.turnInputs.map((entry) => {
+    const cached = entry.cached ?? 0;
+    const label = entry.turn === null ? gt`Turn` : gt`Turn ${entry.turn}`;
+    return {
+      entry,
+      label,
+      total: entry.total,
+      hit: entry.cached === null ? null : percent(cached, entry.total),
+      segments: [
+        { name: gt`Read from cache`, value: cached, color: "bg-chart-cache" },
+        { name: gt`Written to cache`, value: entry.written, color: "bg-chart-tool" },
+        {
+          name: gt`Uncached input`,
+          value: entry.uncached,
+          color: "bg-blue-500",
+        },
+      ],
+    };
   });
   const [selected, setSelected] = useState<string | null>(null);
   const selection = points.find((p) => p.key === selected);
   const open = (key: string) => {
-    const point = points.find((value) => value.key === key);
-    if (point?.itemId) openEvent(point.itemId);
+    const itemId =
+      data.turnInputs.find((value) => value.key === key)?.itemId ??
+      points.find((value) => value.key === key)?.itemId;
+    if (itemId) openEvent(itemId);
   };
   const tableParts = PARTS.filter(
     (part) => !STUDIO_PARTS.has(part) || points.some((point) => (point.parts?.[part] ?? 0) > 0),
@@ -784,16 +783,16 @@ export function ContextView({
         {turnInputs.length > 0 && (
           <Section title={gt`Input sent and cache, by turn`}>
             <Columns
-              columns={turnInputs.map(({ point, total, segments, hit }) => ({
-                key: point.key,
-                source: sourceOf(point),
-                label: point.turn === null ? "" : String(point.turn),
+              columns={turnInputs.map(({ entry, label, total, segments, hit }) => ({
+                key: entry.key,
+                source: data.sources.get(entry.key) ?? null,
+                label: entry.turn === null ? "" : String(entry.turn),
                 total,
                 segments,
                 marked: false,
-                description: name(point) + " · " + compact(total) + " tok",
+                description: label + " · " + compact(total) + " tok",
                 title:
-                  name(point) +
+                  label +
                   " · " +
                   compact(total) +
                   " tok" +

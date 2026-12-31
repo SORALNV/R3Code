@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import { makeStreamingWorkTimelineFixture } from "../../test-fixtures";
 import { indexTrajectory, describeItem, matches } from "./trajectory";
-import { contextTimeline } from "./contextModel";
+import { contextTimeline, turnInputSeries } from "./contextModel";
 import { estimateTokens, tokenDetails } from "./metrics";
 import { resolveOrigin } from "./studioData";
 import { measureTurns, stepCounts, sumUsage, usageStats } from "./usage";
@@ -512,4 +512,147 @@ it("applies Studio breakdowns directly and scales them proportionally on oversho
   expect(points[2]!.parts!.mcp).toBeCloseTo((2_000 * 8_000) / 12_000, 6);
   for (const point of points)
     expect(Object.values(point.parts!).reduce((a, b) => a + b, 0)).toBeCloseTo(point.used, 6);
+});
+
+it("builds turn input series across all harnesses and upgrades undercounted turns from Studio", () => {
+  const turns = [
+    {
+      id: "codex-compact",
+      providerThreadId: "codex",
+      startedAt: at(1),
+      completedAt: at(10),
+      tokenUsage: { usedTokens: 48_315 },
+      turnTokenUsage: { inputTokens: 427_637, cachedInputTokens: 389_476, outputTokens: 1_200 },
+    },
+    {
+      id: "antigravity-no-window",
+      providerThreadId: "ag",
+      startedAt: at(2),
+      completedAt: at(20),
+      turnTokenUsage: {
+        inputTokens: 1_303_101,
+        cachedInputTokens: 1_150_213,
+        outputTokens: 18_154,
+      },
+    },
+    {
+      id: "acp-studio-only",
+      providerThreadId: "acp",
+      startedAt: at(3),
+      completedAt: at(30),
+      turnTokenUsage: { inputTokens: 437_954, cachedInputTokens: 437_954, outputTokens: 4_000 },
+    },
+    {
+      id: "claude-exact",
+      providerThreadId: "claude",
+      startedAt: at(4),
+      completedAt: at(40),
+      tokenUsage: { usedTokens: 201_043 },
+      turnTokenUsage: {
+        inputTokens: 10_411_326,
+        cachedInputTokens: 9_886_933,
+        cacheCreationTokens: 524_297,
+        outputTokens: 30_000,
+      },
+    },
+    {
+      id: "local-cmd",
+      providerThreadId: "claude",
+      startedAt: at(5),
+      completedAt: at(45),
+      turnTokenUsage: { localCommand: true, inputTokens: 100 },
+    },
+  ] as unknown as OrchestrationV2ProviderTurn[];
+  const rows = [
+    {
+      item: {
+        id: "u-ag",
+        type: "user_message",
+        providerTurnId: "antigravity-no-window",
+        text: "hi",
+      },
+    },
+  ] as unknown as OrchestrationV2ProjectedTurnItem[];
+  const records = {
+    "codex-compact": {
+      calls: 6,
+      input: 671_435,
+      cached: 632_986,
+      output: 1_200,
+      streamed: 0,
+      streaming: 0,
+      waits: 0,
+      waited: 0,
+    },
+    "acp-studio-only": {
+      calls: 4,
+      input: 1_781_984,
+      cached: 1_344_030,
+      output: 4_000,
+      streamed: 4_000,
+      streaming: 5,
+      waits: 4,
+      waited: 2,
+    },
+  };
+  const series = turnInputSeries({
+    turns,
+    turnNumbers: new Map([
+      ["codex-compact", 1],
+      ["antigravity-no-window", 2],
+      ["acp-studio-only", 3],
+      ["claude-exact", 4],
+    ]),
+    rows,
+    records,
+  });
+  expect(series).toEqual([
+    {
+      key: "codex-compact",
+      turn: 1,
+      itemId: null,
+      total: 671_435,
+      cached: 632_986,
+      written: 0,
+      uncached: 38_449,
+    },
+    {
+      key: "antigravity-no-window",
+      turn: 2,
+      itemId: "u-ag",
+      total: 1_303_101,
+      cached: 1_150_213,
+      written: 0,
+      uncached: 152_888,
+    },
+    {
+      key: "acp-studio-only",
+      turn: 3,
+      itemId: null,
+      total: 1_781_984,
+      cached: 1_344_030,
+      written: 0,
+      uncached: 437_954,
+    },
+    {
+      key: "claude-exact",
+      turn: 4,
+      itemId: null,
+      total: 10_411_326,
+      cached: 9_886_933,
+      written: 524_297,
+      uncached: 96,
+    },
+  ]);
+  const measured = measureTurns(turns, rows, null, false, records);
+  expect(measured[0]!.usage).toMatchObject({
+    inputTokens: 671_435,
+    cachedInputTokens: 632_986,
+    outputTokens: 1_200,
+  });
+  expect(measured[2]!.usage).toMatchObject({
+    inputTokens: 1_781_984,
+    cachedInputTokens: 1_344_030,
+    outputTokens: 4_000,
+  });
 });
