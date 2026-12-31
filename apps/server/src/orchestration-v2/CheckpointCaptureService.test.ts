@@ -23,6 +23,7 @@ import {
   type VcsError,
   VcsProcessTimeoutError,
 } from "@t3tools/contracts/vcs";
+import { WorkspaceFoldersError } from "@t3tools/contracts/workspaceFolders";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -654,6 +655,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
     use: (context: {
       readonly root: string;
       readonly folders: Ref.Ref<ReadonlyArray<WorkspaceFolders.ThreadFolder>>;
+      readonly unreadable: Ref.Ref<boolean>;
       readonly git: (cwd: string, ...args: ReadonlyArray<string>) => Effect.Effect<string>;
       readonly initRepository: (cwd: string) => Effect.Effect<void>;
       readonly write: (file: string, contents: string) => Effect.Effect<void>;
@@ -689,6 +691,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       const repositoryRootScopeId = CheckpointScopeId.make(`scope:${name}:root`);
       const repositoryProviderThreadId = ProviderThreadId.make(`provider-thread:${name}`);
       const folders = yield* Ref.make<ReadonlyArray<WorkspaceFolders.ThreadFolder>>([]);
+      const unreadable = yield* Ref.make(false);
       const commits = yield* Ref.make(0);
       const labels = new Map<string, string>([[repositoryRootScopeId, "root"]]);
       const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
@@ -731,9 +734,15 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             layerFailingStore,
             workspaceFoldersTestLayer({
               forThread: () =>
-                Ref.get(folders).pipe(
-                  Effect.map((current) => ({ folders: current, extraRoots: [] })),
-                ),
+                Effect.gen(function* () {
+                  if (yield* Ref.get(unreadable)) {
+                    return yield* new WorkspaceFoldersError({
+                      operation: "scan",
+                      detail: "Timed out",
+                    });
+                  }
+                  return { folders: yield* Ref.get(folders), extraRoots: [] };
+                }),
               submodules: () => Effect.succeed([]),
             }),
           ),
@@ -904,6 +913,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         return yield* use({
           root,
           folders,
+          unreadable,
           git,
           initRepository,
           write,
@@ -1116,6 +1126,36 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         assert.include(wholeThread.repositories?.[0]?.diff, "b/src/main.ts");
       }),
     ),
+  );
+
+  it.effect(
+    "unreadable folders settle a missing checkpoint with a warning and allow the next turn",
+    () =>
+      withTrackedRepositories("capture-folder-timeout", (thread) =>
+        Effect.gen(function* () {
+          yield* thread.initRepository(thread.root);
+          const failed = yield* thread.turn(1, Ref.set(thread.unreadable, true));
+          assert.deepEqual(
+            failed.filter((item) => item.run).map((item) => item.status),
+            ["missing"],
+          );
+          assert.include(
+            failed.find((item) => item.type === "notice")?.label ?? "",
+            "project folders",
+          );
+          yield* thread.capture(1);
+          assert.equal(yield* Ref.get(thread.commits), 1);
+          yield* Ref.set(thread.unreadable, false);
+          const recovered = yield* thread.turn(
+            2,
+            thread.write(`${thread.root}/README.md`, "# next\n"),
+          );
+          assert.deepEqual(
+            recovered.filter((item) => item.run).map((item) => item.status),
+            ["ready"],
+          );
+        }),
+      ),
   );
 
   it.effect("a thread folder over the size limit leaves its repositories' diffs and a notice", () =>

@@ -113,6 +113,12 @@ export const layer: Layer.Layer<
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
       const isPreserved = (ordinalWithinScope: number) =>
         preservedCheckpointOrdinals.includes(ordinalWithinScope);
+      const readableScopes =
+        sideChat || context.thread === undefined
+          ? []
+          : yield* checkpoints.repositoryScopesIfReadable({ rootScope: scope, ...context.thread });
+      // A missing snapshot settles the turn without claiming an incomplete workspace is restorable.
+      const skipCapture = sideChat || readableScopes === null;
       // The baselines this capture materializes are attributed to the run materializing them. The
       // thread's scope may already be a later run's: one queued meanwhile, or sent after Stop.
       const materializeBaseline = (ordinalWithinScope: number) =>
@@ -121,14 +127,11 @@ export const layer: Layer.Layer<
           ordinalWithinScope,
           nodeId: rootNode.id,
           capturedAt: run.requestedAt,
-          forceMissing: sideChat,
+          forceMissing: skipCapture,
         });
       // The tracked Git folders the thread reaches now. One added since the turn began has no
       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
-      const repositoryScopes =
-        sideChat || context.thread === undefined
-          ? []
-          : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
+      const repositoryScopes = readableScopes ?? [];
       const nested =
         repositoryScopes.length === 0
           ? undefined
@@ -153,7 +156,7 @@ export const layer: Layer.Layer<
           ordinalWithinScope: run.ordinal,
           appRunOrdinal: run.ordinal,
           capturedAt,
-          forceMissing: sideChat,
+          forceMissing: skipCapture,
           capturesBeforeLock,
           ...excluded(scope),
         });
@@ -214,6 +217,12 @@ export const layer: Layer.Layer<
         ...repositoryCaptures.flat().map((capture) => capture.checkpoint),
       ];
       const tooLarge = (yield* Effect.forEach(captured, checkpoints.hitSizeLimit)).includes(true);
+      const notice =
+        readableScopes === null
+          ? "Checkpoint skipped because the project folders could not be read. Check each repository in Git before restoring. The next turn will try discovery again."
+          : tooLarge
+            ? CHECKPOINT_TOO_LARGE_NOTICE
+            : null;
       const commandId = CommandId.make(`command:effect:checkpoint.capture:${run.id}`);
       const checkpointEvent = (payload: OrchestrationV2Checkpoint) =>
         Effect.map(ids.allocate.event({ threadId: input.threadId, commandId }), (id) => ({
@@ -355,7 +364,7 @@ export const layer: Layer.Layer<
                   completedAt: capturedAt,
                 }),
               },
-              ...(!tooLarge
+              ...(notice === null
                 ? []
                 : [
                     {
@@ -370,7 +379,10 @@ export const layer: Layer.Layer<
                       payload: {
                         id: ids.derive.runSignalTurnItem({
                           runId: run.id,
-                          signal: "checkpoint-too-large",
+                          signal:
+                            readableScopes === null
+                              ? "checkpoint-folders-unavailable"
+                              : "checkpoint-too-large",
                         }),
                         threadId: input.threadId,
                         runId: run.id,
@@ -387,7 +399,7 @@ export const layer: Layer.Layer<
                         updatedAt: capturedAt,
                         type: "system_notice" as const,
                         level: "warning" as const,
-                        message: CHECKPOINT_TOO_LARGE_NOTICE,
+                        message: notice,
                       },
                     },
                   ]),

@@ -30,6 +30,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { withFolderDeadline } from "../r3code/folderDeadline.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -827,7 +828,16 @@ const make = Effect.gen(function* () {
       Effect.provideService(Path.Path, path),
     );
 
-  return WorkspaceFolders.of({ forThread, submodules, list, scan });
+  return WorkspaceFolders.of({
+    forThread: Effect.fnUntraced(function* (input) {
+      return yield* forThread(input).pipe(withFolderDeadline("tracked folders", input.projectId));
+    }),
+    submodules: Effect.fnUntraced(function* (input) {
+      return yield* submodules(input).pipe(withFolderDeadline("submodules", input.projectId));
+    }),
+    list,
+    scan,
+  });
 });
 
 export const layer = Layer.effect(WorkspaceFolders, make);

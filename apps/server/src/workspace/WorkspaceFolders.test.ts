@@ -203,6 +203,42 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
     }),
   );
 
+  it.effect("a stuck listing times out as unreadable and a later turn can discover folders", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* makeTempDir;
+      const repo = path.join(root, "api");
+      yield* fs.makeDirectory(path.join(repo, ".git"), { recursive: true });
+      const blocked = yield* Deferred.make<void>();
+      let stalled = true;
+      yield* Effect.gen(function* () {
+        const folders = yield* WorkspaceFolders.WorkspaceFolders;
+        const input = { projectId, worktreePath: null };
+        const pending = yield* folders.forThread(input).pipe(Effect.flip, Effect.forkChild);
+        yield* Deferred.await(blocked);
+        yield* TestClock.adjust("30 seconds");
+        const error = yield* Fiber.join(pending);
+        assert.equal(error.operation, "scan");
+        assert.include(error.detail, "tracked folders");
+        stalled = false;
+        assert.deepEqual(
+          (yield* folders.forThread(input)).folders.map((entry) => entry.path),
+          [repo],
+        );
+      }).pipe(
+        Effect.provide(layerFor({ workspaceRoot: root, trackedFolders: [] })),
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          readDirectoryEntries: (directory) =>
+            directory === root && stalled
+              ? Deferred.succeed(blocked, undefined).pipe(Effect.andThen(Effect.never))
+              : fs.readDirectoryEntries(directory),
+        }),
+      );
+    }),
+  );
+
   it.effect("skips Git probes under regular files at both discovery depths", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

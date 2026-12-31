@@ -56,6 +56,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLeases, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import { withFolderDeadline } from "../r3code/folderDeadline.ts";
 import { projectFolders } from "../workspace/WorkspaceFolders.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
@@ -4023,6 +4024,7 @@ export const layer: Layer.Layer<
     const sharedCheckoutRoots = Effect.fn("ProviderTurnStartService.sharedCheckoutRoots")(
       function* (project: ProjectStore.ProjectRow, policyPaths: ReadonlyArray<string>) {
         const folders = yield* projectFolders(project).pipe(
+          withFolderDeadline("checkout roots", project.projectId),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         );
@@ -4055,9 +4057,13 @@ export const layer: Layer.Layer<
           startingRun = run;
         };
         return yield* Effect.gen(function* () {
-          // Storage cleanup removes worktrees under the same lease. Only startup
-          // holds it; the provider turn runs after it is released.
-          let { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
+          // A checkout scan can time out before start() reads the run. Only the attempt
+          // observed before that scan may be settled when retries are exhausted.
+          const initial = yield* projectionStore.getThreadRecords(input.threadId, ["runs"], {
+            runIds: [input.runId],
+          });
+          let thread = initial.thread;
+          const initialRun = initial.runs[0];
           let admission;
           if (input.launchSlot && isDelegatedAppThread(thread)) {
             const { runs, messages } = yield* projectionStore.getThreadRecords(
@@ -4089,6 +4095,8 @@ export const layer: Layer.Layer<
           }
           const admissionValid = admission?.valid;
           let policyPaths: ReadonlyArray<string> = [];
+          // Storage cleanup removes worktrees under the same lease. Only startup
+          // holds it; the provider turn runs after it is released.
           const withLease = Effect.gen(function* () {
             const project =
               thread.worktreePath === null
@@ -4097,7 +4105,15 @@ export const layer: Layer.Layer<
                     .pipe(Effect.map(Option.getOrUndefined))
                 : undefined;
             const cwd = thread.worktreePath ?? project?.workspaceRoot;
-            const shared = project ? yield* sharedCheckoutRoots(project, policyPaths) : undefined;
+            const shared = project
+              ? yield* sharedCheckoutRoots(project, policyPaths).pipe(
+                  Effect.tapErrorTag("WorkspaceFoldersError", () =>
+                    Effect.sync(() => {
+                      if (initialRun?.status === "starting") captureStartingRun(initialRun);
+                    }),
+                  ),
+                )
+              : undefined;
             const startAttempt = start(input, captureStartingRun, admissionValid, shared?.paths);
             // These outcomes change what a start reads, so it starts again. Each repeat settles a
             // stopped turn, follows an earlier turn's reported end or uses up a prepared

@@ -1475,7 +1475,14 @@ export const layer: Layer.Layer<
       const repositories =
         input.thread === undefined
           ? []
-          : yield* repositoryScopes({ rootScope: input.scope, ...input.thread });
+          : yield* repositoryScopesIfReadable({ rootScope: input.scope, ...input.thread });
+      if (repositories === null) {
+        return yield* new CheckpointBaselineCaptureError({
+          scopeId: input.scope.id,
+          ordinalWithinScope: input.ordinalWithinScope,
+          cause: "Project folders unavailable. Cannot determine checkpoint exclusions.",
+        });
+      }
       if (repositories.length === 0) {
         return yield* captureScopeBaseline({ ...input, excludePaths: undefined });
       }
