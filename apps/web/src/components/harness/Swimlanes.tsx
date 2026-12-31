@@ -35,17 +35,21 @@ export const Swimlanes = memo(function Swimlanes({
     count: steps.length,
     step: STEP_WIDTH,
     inset: 16,
+    startAtEnd: true,
   });
-  const startedAtEnd = useRef(false);
-  // Open on the newest input, model and tool instead of the oldest. Rows can arrive
-  // after mount, so wait for the first non-empty lane before scrolling.
+  const stickToEnd = useRef(true);
+  const lastStepId = steps.at(-1)?.data.id ?? null;
+  // Open on the newest input, model and tool. Steps can arrive in chunks, so keep the
+  // lane pinned to the end while the user has not scrolled away from it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scrolls the lane once its laid-out width exists.
   useEffect(() => {
     const node = view.current;
-    if (!node || startedAtEnd.current || steps.length === 0) return;
-    startedAtEnd.current = true;
-    node.scrollLeft = node.scrollWidth;
-  }, [steps.length, view]);
+    if (!node || steps.length === 0 || !stickToEnd.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (stickToEnd.current) node.scrollLeft = node.scrollWidth;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [steps.length, lastStepId, view]);
   const edges = stepEdges(steps, duration);
   const [range, setRange] = useState({ from: 0, to: 0, stride: 1 });
   const measure = useStableCallback(() => {
@@ -65,17 +69,24 @@ export const Swimlanes = memo(function Swimlanes({
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Which steps are in view depends on the laid-out width and scroll position.
   useLayoutEffect(measure, [edges, measure]);
+  const onScroll = useStableCallback(() => {
+    const node = view.current;
+    if (node) {
+      stickToEnd.current = node.scrollLeft + node.clientWidth >= node.scrollWidth - 1;
+    }
+    measure();
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Zooming resizes the track without a render, and scrolling only the DOM knows about.
   useEffect(() => {
     const node = view.current;
     if (!node || !track.current) return;
-    node.addEventListener("scroll", measure, { passive: true });
-    const stop = observeResize([node, track.current], measure);
+    node.addEventListener("scroll", onScroll, { passive: true });
+    const stop = observeResize([node, track.current], onScroll);
     return () => {
-      node.removeEventListener("scroll", measure);
+      node.removeEventListener("scroll", onScroll);
       stop();
     };
-  }, [measure, view, track]);
+  }, [onScroll, view, track]);
 
   const reveal = useStableCallback((id: string) => {
     const node = view.current;
