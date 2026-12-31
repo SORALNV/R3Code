@@ -463,7 +463,12 @@ def vibe_budget():
 
 
 def quota_response(detail):
-    account = {"id": "mistral-vibe", "label": "Plan usage unavailable", "windows": []}
+    account = {
+        "id": "mistral-vibe",
+        "label": "Plan usage unavailable",
+        "providerInstanceId": "acpRegistry_mistral_vibe",
+        "windows": [],
+    }
     if detail:
         account["label"] = detail.get("plan") or "Vibe"
         if detail.get("payg"):
@@ -510,6 +515,7 @@ def nexus_quota_response(detail):
     account = {
         "id": "fireworks-nexus",
         "label": "Plan usage unavailable",
+        "providerInstanceId": "dsh_nexus",
         "windows": [],
     }
     if detail:

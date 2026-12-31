@@ -553,6 +553,21 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Usage limits"), msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "usage-limit-pause",
+    title: msg("Pause before the 5-hour limit runs out"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("Usage limits"),
+      msg("pause stop 5-hour session threshold remaining percent"),
+    ],
+  },
+  {
+    id: "usage-limit-pause-threshold",
+    title: msg("Pause threshold"),
+    to: "/settings/threads",
+    searchTerms: [msg("Usage limits"), msg("pause threshold remaining percent 5-hour session")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",

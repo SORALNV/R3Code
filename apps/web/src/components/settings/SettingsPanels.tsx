@@ -564,6 +564,13 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
+    ...(settings.usageLimitPauseEnabled !== DEFAULT_UNIFIED_SETTINGS.usageLimitPauseEnabled
+      ? [gt`Pause before the 5-hour limit runs out`]
+      : []),
+    ...(settings.usageLimitPauseThresholdPercent !==
+    DEFAULT_UNIFIED_SETTINGS.usageLimitPauseThresholdPercent
+      ? [gt`Pause threshold`]
+      : []),
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? [gt`Snooze until limits reset`]
       : []),
@@ -772,6 +779,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
+      usageLimitPauseEnabled: DEFAULT_UNIFIED_SETTINGS.usageLimitPauseEnabled,
+      usageLimitPauseThresholdPercent: DEFAULT_UNIFIED_SETTINGS.usageLimitPauseThresholdPercent,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
@@ -2275,8 +2284,48 @@ export function ThreadsSettingsPanel() {
       <SettingsSection id="usage-limits" title={gt`Usage limits`}>
         <SettingsRow
           serverScoped
+          {...setting("usage-limit-pause")}
+          description={gt`Stop a running turn as soon as its 5-hour/session limit falls to the threshold below. Queued messages wait until the reset.`}
+          settingKeys={["usageLimitPauseEnabled"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["usageLimitPauseEnabled"]}
+              checked={settings.usageLimitPauseEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ usageLimitPauseEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Pause before the 5-hour limit runs out`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          {...setting("usage-limit-pause-threshold")}
+          description={gt`Remaining percentage of the 5-hour/session limit that triggers the pause.`}
+          settingKeys={["usageLimitPauseThresholdPercent"]}
+          control={
+            <DraftInput
+              size="sm"
+              type="number"
+              min={1}
+              max={100}
+              className="w-full sm:w-24"
+              value={String(settings.usageLimitPauseThresholdPercent)}
+              onCommit={(next) => {
+                const value = Number(next);
+                if (!Number.isFinite(value)) return;
+                updateSettings({
+                  usageLimitPauseThresholdPercent: Math.max(1, Math.min(100, Math.round(value))),
+                });
+              }}
+              aria-label={gt`Pause threshold`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
           {...setting("auto-resume-limited-threads")}
-          description={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
+          description={gt`Automatically resume threads when their usage limits reset, including turns paused before the 5-hour limit runs out. You can cancel auto-resume in each thread.`}
           settingKeys={["autoResumeLimitedThreads"]}
           control={
             <ScopedSwitch
