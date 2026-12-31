@@ -257,7 +257,9 @@ it.each([
   const bar =
     View === Agents
       ? track.querySelector("li > div[aria-hidden] > div")!
-      : track.querySelectorAll("button")[3]!.querySelector("span > span")!;
+      : View === ContextView
+        ? track.querySelector('[role="img"][aria-label="Context over time"]')!
+        : track.querySelectorAll("button")[3]!.querySelector("span > span")!;
   view.scrollIntoView({ block: "center" });
   const rect = view.getBoundingClientRect();
   const start = bar.getBoundingClientRect();

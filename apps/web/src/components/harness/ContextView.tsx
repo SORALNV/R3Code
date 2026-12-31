@@ -6,6 +6,7 @@ import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { ContextChart, type ContextChartPoint } from "./ContextChart";
 import { useContextData } from "./contextData";
 import { PARTS, type ContextCall, type ContextPoint } from "./contextModel";
 import { compact, DataTable, height, markAbove, Section, Tiles } from "./parts";
@@ -30,6 +31,27 @@ const PART_COLOR = {
   call: "bg-chart-call",
   reply: "bg-chart-model",
   result: "bg-chart-tool",
+};
+
+const PART_FILL: Record<keyof typeof PART_COLOR, string> = {
+  system: "var(--color-muted-foreground)",
+  tools: "var(--color-sky-500)",
+  mcp: "var(--color-indigo-500)",
+  instructions: "var(--color-emerald-600)",
+  hooks: "var(--color-rose-500)",
+  carry: "var(--color-cyan-600)",
+  handoff: "var(--color-lime-600)",
+  other: "var(--color-muted-foreground)",
+  reasoning: "var(--color-chart-reasoning)",
+  user: "var(--color-blue-500)",
+  call: "var(--color-chart-call)",
+  reply: "var(--color-chart-model)",
+  result: "var(--color-chart-tool)",
+};
+
+const PART_OPACITY: Partial<Record<keyof typeof PART_COLOR, number>> = {
+  system: 0.75,
+  other: 0.45,
 };
 
 export const STUDIO_PARTS = new Set<(typeof PARTS)[number]>([
@@ -81,7 +103,15 @@ const percent = (value: number, total: number | null) => {
   return (ratio * 100).toFixed(ratio < 0.1 || (ratio < 1 && ratio >= 0.995) ? 1 : 0) + "%";
 };
 
-type Segment = { name: string; value: number; color: string };
+type Segment = {
+  key?: string;
+  name: string;
+  value: number;
+  color: string;
+  fill?: string;
+  opacity?: number;
+  pattern?: boolean;
+};
 
 function Legend({ segments, total }: { segments: readonly Segment[]; total: number | null }) {
   return (
@@ -119,16 +149,12 @@ type Column = {
 function Columns({
   columns,
   max,
-  limit,
-  contextLimit,
   info,
   onOpen,
 }: {
   columns: readonly Column[];
   info: SourceInfo;
   max: number;
-  limit?: { value: number; name: string } | undefined;
-  contextLimit?: { value: number; name: string } | undefined;
   onOpen: (key: string) => void;
 }) {
   const gt = useGT();
@@ -184,18 +210,6 @@ function Columns({
               <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-48">
                 <div className="absolute inset-x-0 top-0 border-t border-border/60" />
                 <div className="absolute inset-x-0 top-1/2 border-t border-border/60" />
-                {limit && (
-                  <div
-                    className="absolute inset-x-0 z-10 border-t border-dashed border-warning"
-                    style={{ bottom: height(limit.value, max).height }}
-                  />
-                )}
-                {contextLimit && (
-                  <div
-                    className="absolute inset-x-0 z-10 border-t border-dashed border-chart-model"
-                    style={{ bottom: height(contextLimit.value, max).height }}
-                  />
-                )}
               </div>
               {columns.map((column, index) => (
                 <button
@@ -263,18 +277,6 @@ function Columns({
         <p className="flex items-center gap-2 text-2xs text-muted-foreground">
           <span aria-hidden className="h-1 w-3 rounded-full bg-chart-compaction" />
           {gt`Context was compacted`}
-        </p>
-      )}
-      {limit && (
-        <p className="flex items-center gap-2 text-2xs text-muted-foreground">
-          <span aria-hidden className="w-3 border-t border-dashed border-warning" />
-          {limit.name} {compact(limit.value)}
-        </p>
-      )}
-      {contextLimit && (
-        <p className="flex items-center gap-2 text-2xs text-muted-foreground">
-          <span aria-hidden className="w-3 border-t border-dashed border-chart-model" />
-          {contextLimit.name} {compact(contextLimit.value)}
         </p>
       )}
     </div>
@@ -432,18 +434,40 @@ export function ContextView({
   const partSegments = (point: ContextPoint) =>
     point.parts &&
     PARTS.map((part) => ({
+      key: part,
       name: part === "other" ? unknownLabel(point) : partLabel(part, labels, point),
       value: point.parts![part],
       color: partColor(part, point),
+      fill: PART_FILL[part],
+      opacity: PART_OPACITY[part] ?? 1,
+      pattern: part === "other" && (!point.known || point.pending),
     }));
   const cacheSegments = ({ usage }: ContextPoint) => {
     if (usage?.inputTokens === undefined) return null;
     if (usage.cachedInputTokens === undefined) return null;
     const cached = Math.min(usage.cachedInputTokens, usage.inputTokens);
     return [
-      { name: gt`Read from cache`, value: cached, color: "bg-chart-cache" },
-      { name: gt`New input`, value: usage.inputTokens - cached, color: "bg-blue-500" },
-      { name: gt`Output`, value: usage.outputTokens ?? 0, color: "bg-chart-model" },
+      {
+        key: "cached",
+        name: gt`Read from cache`,
+        value: cached,
+        color: "bg-chart-cache",
+        fill: "var(--color-chart-cache)",
+      },
+      {
+        key: "new",
+        name: gt`New input`,
+        value: usage.inputTokens - cached,
+        color: "bg-blue-500",
+        fill: "var(--color-blue-500)",
+      },
+      {
+        key: "output",
+        name: gt`Output`,
+        value: usage.outputTokens ?? 0,
+        color: "bg-chart-model",
+        fill: "var(--color-chart-model)",
+      },
     ];
   };
   const name = (point: ContextPoint) =>
@@ -477,16 +501,36 @@ export function ContextView({
   ).length;
   const partial = data.history.hasMoreHistory || !!data.history.gaps?.length;
 
-  const contextColumns = points.map((point): Column => {
+  const unknownSegment = (point: ContextPoint) => ({
+    key: "unknown",
+    name: unknownLabel(point),
+    value: point.used,
+    color: partColor("other", point),
+    fill: "var(--color-muted-foreground)",
+    pattern: true,
+  });
+  const contextChartPoints: ContextChartPoint[] = points.map((point) => {
     const segments = mode === "parts" ? partSegments(point) : cacheSegments(point);
+    const note = segments
+      ? undefined
+      : point.pending
+        ? data.failed
+          ? gt`Detail unavailable`
+          : gt`Reading tool output…`
+        : gt`Load more history to see what fills it.`;
     return {
       key: point.key,
+      label:
+        point.kind === "compaction"
+          ? gt`Compaction`
+          : point.turn === null
+            ? gt`Turn`
+            : gt`Turn ${point.turn}`,
+      used: point.used,
+      max: point.max,
+      compacted: point.compacted,
       source: sourceOf(point),
-      label: point.kind === "turn" && point.turn !== null ? String(point.turn) : "",
-      total: point.used,
-      segments,
-      marked: point.compacted,
-      description: name(point) + " · " + compact(point.used) + " tok",
+      segments: segments ?? [unknownSegment(point)],
       title:
         name(point) +
         " · " +
@@ -495,18 +539,10 @@ export function ContextView({
         " tok" +
         (delta(point) && " · " + delta(point)) +
         (point.after === null ? "" : " → " + compact(point.after)),
-      note: point.pending
-        ? data.failed
-          ? gt`Detail unavailable`
-          : gt`Reading tool output…`
-        : gt`Load more history to see what fills it.`,
+      description: name(point) + " · " + compact(point.used) + " tok",
+      note,
     };
   });
-  const maxUsed = Math.max(1, ...points.map((point) => point.used));
-  const currentLimit = max;
-  // Far above the bars, the limit would only flatten them.
-  const showLimit = threshold !== null && threshold <= maxUsed * 1.5;
-  const columnMax = Math.max(maxUsed, currentLimit ?? 0, showLimit ? threshold : 0);
 
   const turnInputs = points.flatMap((point) => {
     const usage = point.turnUsage;
@@ -722,18 +758,7 @@ export function ContextView({
                 />
               </div>
             ) : (
-              <Columns
-                columns={contextColumns}
-                info={info}
-                max={columnMax}
-                limit={showLimit ? { value: threshold, name: gt`Auto-compact at` } : undefined}
-                contextLimit={
-                  currentLimit === null
-                    ? undefined
-                    : { value: currentLimit, name: gt`Current context limit` }
-                }
-                onOpen={setSelected}
-              />
+              <ContextChart points={contextChartPoints} info={info} onOpen={setSelected} />
             )}
             {selection && (
               <Growth
