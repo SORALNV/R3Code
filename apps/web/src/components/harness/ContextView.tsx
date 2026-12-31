@@ -18,6 +18,10 @@ import { COLUMN_GAP, columnSize, columnTrack, useZoom, ZoomBar, ZoomButtons } fr
 
 const PART_COLOR = {
   system: "bg-muted-foreground/75",
+  tools: "bg-sky-500",
+  mcp: "bg-indigo-500",
+  instructions: "bg-emerald-600",
+  hooks: "bg-rose-500",
   carry: "bg-cyan-600",
   handoff: "bg-lime-600",
   other: "bg-muted-foreground/45",
@@ -27,6 +31,13 @@ const PART_COLOR = {
   reply: "bg-chart-model",
   result: "bg-chart-tool",
 };
+
+export const STUDIO_PARTS = new Set<(typeof PARTS)[number]>([
+  "tools",
+  "mcp",
+  "instructions",
+  "hooks",
+]);
 
 export function partColor(part: keyof typeof PART_COLOR, point?: ContextPoint) {
   return part === "other" && point && (!point.known || point.pending)
@@ -38,6 +49,11 @@ export function usePartLabels() {
   const gt = useGT();
   return {
     system: gt`System / Tools`,
+    systemPrompt: gt`System prompt`,
+    tools: gt`Tool schemas`,
+    mcp: gt`MCP tools`,
+    instructions: gt`Skills & instructions`,
+    hooks: gt`Hooks`,
     carry: gt`Retained after compaction`,
     handoff: gt`Handoff text`,
     other: gt`Other overhead`,
@@ -47,6 +63,15 @@ export function usePartLabels() {
     reply: gt`Replies`,
     result: gt`Tool results`,
   };
+}
+
+export function partLabel(
+  part: (typeof PARTS)[number],
+  labels: ReturnType<typeof usePartLabels>,
+  point?: ContextPoint,
+) {
+  if (part === "system" && point?.hasBreakdown) return labels.systemPrompt;
+  return labels[part];
 }
 
 const percent = (value: number, total: number | null) => {
@@ -407,7 +432,7 @@ export function ContextView({
   const partSegments = (point: ContextPoint) =>
     point.parts &&
     PARTS.map((part) => ({
-      name: part === "other" ? unknownLabel(point) : labels[part],
+      name: part === "other" ? unknownLabel(point) : partLabel(part, labels, point),
       value: point.parts![part],
       color: partColor(part, point),
     }));
@@ -511,6 +536,10 @@ export function ContextView({
     const point = points.find((value) => value.key === key);
     if (point?.itemId) openEvent(point.itemId);
   };
+  const tableParts = PARTS.filter(
+    (part) => !STUDIO_PARTS.has(part) || points.some((point) => (point.parts?.[part] ?? 0) > 0),
+  );
+  const tableHasBreakdown = points.some((point) => point.hasBreakdown);
   const latestSegments = latest && partSegments(latest);
   const hit =
     latest?.usage?.inputTokens && latest.usage.cachedInputTokens !== undefined
@@ -582,9 +611,13 @@ export function ContextView({
           )}
           {latest?.parts?.carry ? (
             <p className="text-2xs text-muted-foreground">
-              {latest.afterSize === null
-                ? gt`Retained context is estimated from the compaction summary.`
-                : gt`Retained context uses the size after compaction, less any estimated System / Tools. It may include earlier messages.`}
+              {latest.hasBreakdown
+                ? gt`Retained context comes from local session logs, falling back to compaction metadata when unavailable.`
+                : latest.afterSize === null
+                  ? latest.summary
+                    ? gt`Retained context is estimated from the compaction summary.`
+                    : gt`Retained context is inferred from the smallest post-compaction residual above System / Tools.`
+                  : gt`Retained context uses the size after compaction, less System / Tools when included. It may include earlier messages.`}
             </p>
           ) : null}
           {latest?.trimmed && (
@@ -645,7 +678,13 @@ export function ContextView({
                     gt`Model`,
                     gt`Context`,
                     gt`Change`,
-                    ...PARTS.map((part) => (part === "other" ? gt`Other / Unknown` : labels[part])),
+                    ...tableParts.map((part) =>
+                      part === "other"
+                        ? gt`Other / Unknown`
+                        : part === "system" && tableHasBreakdown
+                          ? labels.systemPrompt
+                          : labels[part],
+                    ),
                     gt`Read from cache`,
                   ]}
                   rows={points.map((point) => ({
@@ -672,7 +711,7 @@ export function ContextView({
                       ),
                       compact(point.used),
                       delta(point) || missingValue,
-                      ...PARTS.map((part) =>
+                      ...tableParts.map((part) =>
                         point.parts ? compact(Math.round(point.parts[part])) : missingValue,
                       ),
                       point.usage?.cachedInputTokens === undefined
@@ -735,7 +774,7 @@ export function ContextView({
         <ContextEfficiency calls={data.calls} openEvent={openEvent} />
         {latest && <ToolContext calls={data.calls} used={latest.used} openEvent={openEvent} />}
         <p className="text-2xs text-muted-foreground">
-          {gt`Totals are what the harness reports. The make-up is estimated from the text since the last compaction and from reported thinking tokens. System and tool definitions are the smallest rest seen in the thread; whatever else is not in the text counts as other. Subagents are not included.`}
+          {gt`Totals are what the harness reports. The make-up is estimated from the text since the last compaction and from reported thinking tokens. When R3Code Studio is connected, system prompt, tool schemas, MCP tools, instructions, hooks, and compaction carry come from local session logs; otherwise system and tool definitions are estimated from the smallest rest seen in the thread, and anything else counts as other. Subagents are not included.`}
         </p>
       </div>
     </section>

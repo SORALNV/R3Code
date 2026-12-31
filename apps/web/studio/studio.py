@@ -13,6 +13,7 @@ import time
 import urllib.parse
 from contextlib import closing
 
+import context_breakdown
 import speed
 
 HOME = pathlib.Path.home()
@@ -30,7 +31,7 @@ TOOLS = (
 )
 WAIT = (*TOOLS, "approval_request", "user_input_request", "compaction")
 # What the R3Code app itself asks for, from its own origin.
-APP_ROUTES = ("/counts?", "/speed?")
+APP_ROUTES = ("/counts?", "/speed?", "/context?")
 
 
 def source():
@@ -503,7 +504,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     result = {**live(db), "sample": last_sample}
                 elif path.path == "/totals":
                     result = totals(db, titles(db))
-                elif path.path in ("/counts", "/speed"):
+                elif path.path in ("/counts", "/speed", "/context"):
                     env = urllib.parse.parse_qs(path.query).get("env", [""])[0]
                     if env != (
                         SOURCE / "environment-id"
@@ -511,6 +512,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         return self.send(404)
                     if path.path == "/speed":
                         result = speed.measure(db, arg)
+                    elif path.path == "/context":
+                        result = context_breakdown.measure(db, arg)
                     else:
                         with closing(archive()) as out:
                             result = dict(

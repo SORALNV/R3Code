@@ -10,6 +10,7 @@ import { contextTimeline, needsDetail } from "./contextModel";
 import { useThreadRecords } from "./records";
 import { threadSources } from "./sourceModel";
 import { useArchivedOutputs } from "./Studio";
+import { useContextBreakdowns } from "./studioData";
 import { turnNumbers } from "./turnStats";
 
 const AT_ONCE = 8;
@@ -97,8 +98,13 @@ export function useContextData(thread: ScopedThreadRef, initialLimit = STEP) {
   });
   const details = useDeferredValue(useAtomValue(detailsAtom));
   const archivedOutputs = useArchivedOutputs(thread);
+  const breakdowns = useContextBreakdowns(
+    thread,
+    turns.some((turn) => turn.startedAt && !turn.completedAt),
+  );
   const timeline = contextTimeline({
     archivedOutputs,
+    breakdowns,
     turns,
     turnNumbers: turnNumbers(turns, runs, attempts, rows),
     rows,

@@ -191,9 +191,16 @@ it("splits each turn's context and starts over at a compaction", () => {
   expect(before!.parts).toMatchObject({ system: 190, reply: 10 });
   // More text than the harness counts: it dropped some, so the text is scaled to fit.
   expect([last!.trimmed, last!.parts!.reply]).toEqual([true, 120]);
-  // What is left after the system prompt is thinking first, as far as the harness reported it.
+  // After a compaction without afterTokenCount or summary, residual above system + reasoning is inferred carry.
   const grown = timeline([turn("one", 0, 2100), turn("two", 1, 3000)], false);
-  expect(grown[2]!.parts).toMatchObject({ system: 2090, reasoning: 30, other: 380, reply: 500 });
+  expect(grown[2]!.parts).toMatchObject({
+    system: 2090,
+    carry: 380,
+    reasoning: 30,
+    other: 0,
+    reply: 500,
+  });
+  expect(Object.values(grown[2]!.parts!).reduce((a, b) => a + b, 0)).toBe(grown[2]!.used);
   // A missing node must not erase known content or inflate the system estimate.
   const partial = timeline(turns, true);
   expect(partial[0]!.parts).toMatchObject({ reply: 10, system: 0, other: 2060 });
@@ -327,4 +334,182 @@ it("uses Studio counts for expired output without overriding available results",
     ]),
   });
   expect(points[0]?.parts?.result).toBe(101);
+});
+
+it("keeps system and carry separate when afterTokenCount is smaller than system", () => {
+  const turns = [
+    { id: "a", providerThreadId: "claude", startedAt: at(0), tokenUsage: { usedTokens: 35_000 } },
+    { id: "b", providerThreadId: "claude", startedAt: at(1), tokenUsage: { usedTokens: 55_000 } },
+  ] as unknown as OrchestrationV2ProviderTurn[];
+  const rows = [
+    { type: "compaction", afterTokenCount: 13_573, summary: "brief" },
+    { type: "assistant_message", text: "a".repeat(20_000) },
+  ].map((item, i) => ({
+    item: { ...item, id: String(i), providerTurnId: "b", status: "completed" },
+  })) as unknown as OrchestrationV2ProjectedTurnItem[];
+  const { points } = contextTimeline({
+    turns,
+    rows,
+    turnNumbers: new Map(),
+    nodes: null,
+    windowed: false,
+    resolve: (item) => item,
+  });
+  // rest = 55000 - 5000 = 50000; afterTokenCount (13573) < system (35000), so it does not include system.
+  expect(points[1]!.parts).toMatchObject({
+    system: 35_000,
+    carry: 13_573,
+    reply: 5_000,
+    other: 1_427,
+  });
+  for (const point of points)
+    expect(Object.values(point.parts!).reduce((a, b) => a + b, 0)).toBe(point.used);
+});
+
+it("infers per-window carry after compaction without afterTokenCount or summary", () => {
+  const turn = (id: string, second: number, usedTokens: number, reasoningTokens = 0) =>
+    ({
+      id,
+      providerThreadId: "codex",
+      startedAt: at(second),
+      tokenUsage: { usedTokens },
+      turnTokenUsage: { reasoningTokens },
+    }) as unknown as OrchestrationV2ProviderTurn;
+  const row = (id: string, providerTurnId: string, item: object) =>
+    ({
+      item: { id, providerTurnId, status: "completed", ...item },
+    }) as unknown as OrchestrationV2ProjectedTurnItem;
+  const { points } = contextTimeline({
+    turns: [turn("a", 0, 10_000), turn("b", 1, 20_000, 100), turn("c", 2, 23_000, 200)],
+    rows: [
+      row("c1", "b", { type: "compaction", beforeTokenCount: 40_000 }),
+      row("r1", "b", { type: "assistant_message", text: "a".repeat(8_000) }),
+      row("r2", "c", { type: "assistant_message", text: "a".repeat(4_000) }),
+    ],
+    turnNumbers: new Map(),
+    nodes: null,
+    windowed: false,
+    resolve: (item) => item,
+  });
+  // turn a sets system baseline = 10000.
+  // turn b: rest = 20000 - 2000 = 18000; window reasoning = 100; excess = 18000 - 10000 - 100 = 7900.
+  // turn c: rest = 23000 - 3000 = 20000; window reasoning = 300; excess = 20000 - 10000 - 300 = 9700.
+  // window carry baseline = min(7900, 9700) = 7900.
+  expect(points[2]!.parts).toMatchObject({
+    system: 10_000,
+    carry: 7_900,
+    reasoning: 100,
+    other: 0,
+    reply: 2_000,
+  });
+  expect(points[3]!.parts).toMatchObject({
+    system: 10_000,
+    carry: 7_900,
+    reasoning: 300,
+    other: 1_800,
+    reply: 3_000,
+  });
+  for (const point of points)
+    expect(Object.values(point.parts!).reduce((a, b) => a + b, 0)).toBe(point.used);
+});
+
+it("applies Studio breakdowns directly and scales them proportionally on overshoot", () => {
+  const turns = [
+    {
+      id: "normal",
+      providerThreadId: "claude",
+      startedAt: at(0),
+      tokenUsage: { usedTokens: 20_000 },
+      turnTokenUsage: { reasoningTokens: 400 },
+    },
+    {
+      id: "fallback",
+      providerThreadId: "claude",
+      startedAt: at(1),
+      tokenUsage: { usedTokens: 25_000 },
+    },
+    {
+      id: "overshoot",
+      providerThreadId: "codex",
+      startedAt: at(2),
+      tokenUsage: { usedTokens: 10_000 },
+      turnTokenUsage: { reasoningTokens: 500 },
+    },
+  ] as unknown as OrchestrationV2ProviderTurn[];
+  const rows = [
+    { id: "r0", providerTurnId: "normal", type: "assistant_message", text: "a".repeat(8_000) },
+    { id: "cmp", providerTurnId: "fallback", type: "compaction", afterTokenCount: 3_000 },
+    { id: "r1", providerTurnId: "fallback", type: "assistant_message", text: "a".repeat(4_000) },
+    { id: "r2", providerTurnId: "overshoot", type: "assistant_message", text: "a".repeat(8_000) },
+  ].map((item) => ({
+    item: { status: "completed", ...item },
+  })) as unknown as OrchestrationV2ProjectedTurnItem[];
+  const { points } = contextTimeline({
+    turns,
+    rows,
+    turnNumbers: new Map(),
+    nodes: null,
+    windowed: false,
+    resolve: (item) => item,
+    breakdowns: {
+      normal: {
+        system: 4_000,
+        tools: 3_000,
+        mcp: 2_000,
+        instructions: 1_500,
+        hooks: 500,
+        compaction: 1_000,
+        retained: 2_000,
+      },
+      fallback: {
+        system: 5_000,
+        tools: 4_000,
+        mcp: 1_000,
+        instructions: 0,
+        hooks: 0,
+        compaction: 0,
+        retained: 0,
+      },
+      overshoot: {
+        system: 4_000,
+        tools: 4_000,
+        mcp: 2_000,
+        instructions: 2_000,
+        hooks: 0,
+        compaction: 0,
+        retained: 0,
+      },
+    },
+  });
+  // normal: text = 2000, rest = 18000, wanted = 14000, thought = 400, other = 3600.
+  expect(points[0]!.hasBreakdown).toBe(true);
+  expect(points[0]!.parts).toMatchObject({
+    system: 4_000,
+    tools: 3_000,
+    mcp: 2_000,
+    instructions: 1_500,
+    hooks: 500,
+    carry: 3_000,
+    reasoning: 400,
+    other: 3_600,
+    reply: 2_000,
+  });
+  // fallback: Studio compaction+retained is 0, so client carry (afterTokenCount 3000) is kept.
+  expect(points[1]!.hasBreakdown).toBe(true);
+  expect(points[1]!.parts).toMatchObject({
+    system: 5_000,
+    tools: 4_000,
+    mcp: 1_000,
+    carry: 3_000,
+    reply: 1_000,
+    other: 11_000,
+  });
+  // overshoot: text = 2000, rest = 8000, wanted = 12000 -> scale = 2/3, reasoning = 0, other = 0.
+  expect(points[2]!.hasBreakdown).toBe(true);
+  expect(points[2]!.parts!.reasoning).toBe(0);
+  expect(points[2]!.parts!.other).toBe(0);
+  expect(points[2]!.parts!.system).toBeCloseTo((4_000 * 8_000) / 12_000, 6);
+  expect(points[2]!.parts!.mcp).toBeCloseTo((2_000 * 8_000) / 12_000, 6);
+  for (const point of points)
+    expect(Object.values(point.parts!).reduce((a, b) => a + b, 0)).toBeCloseTo(point.used, 6);
 });

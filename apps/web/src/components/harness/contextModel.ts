@@ -6,11 +6,16 @@ import type {
   OrchestrationV2TurnItem as Item,
 } from "@t3tools/contracts/orchestrationV2";
 import { estimateTokens } from "./metrics";
+import type { ContextBreakdowns } from "./studioData";
 import { describeItem } from "./trajectory";
 
 /** Bottom-to-top order of a context bar. */
 export const PARTS = [
   "system",
+  "tools",
+  "mcp",
+  "instructions",
+  "hooks",
   "carry",
   "handoff",
   "other",
@@ -85,6 +90,19 @@ function content(item: Item): Content {
       value.call = valueTokens(item.prompt);
       value.result = valueTokens(item.result);
       break;
+    case "proposed_plan":
+      value.reply = estimateTokens(item.markdown);
+      break;
+    case "todo_list":
+      value.call =
+        item.steps.reduce(
+          (sum, step) => sum + estimateTokens(step.text) + estimateTokens(step.status),
+          0,
+        ) + valueTokens(item.explanation);
+      break;
+    case "user_input_request":
+      value.call = valueTokens(item.questions) + valueTokens(item.questionAnswer);
+      break;
   }
   contents.set(item, value);
   return value;
@@ -121,8 +139,11 @@ type Call = {
 };
 
 type Window = {
+  id: number;
   /** False once some of its items are not loaded. */
   known: boolean;
+  /** True for windows that started after a compaction. */
+  compacted: boolean;
   missingDetails: number;
   expired: number;
   afterSize: number | null;
@@ -133,8 +154,10 @@ type Window = {
   calls: Call[];
 };
 
-const emptyWindow = (known: boolean): Window => ({
+const emptyWindow = (id: number, known: boolean, compacted = false): Window => ({
+  id,
   known,
+  compacted,
   missingDetails: 0,
   expired: 0,
   afterSize: null,
@@ -156,6 +179,7 @@ export function contextTimeline({
   windowed,
   resolve,
   archivedOutputs,
+  breakdowns,
 }: {
   turns: readonly ProviderTurn[];
   /** User turn number by provider turn id. */
@@ -166,6 +190,7 @@ export function contextTimeline({
   /** The full item behind a trimmed one, or undefined while it loads. */
   resolve: (item: Item) => Item | undefined;
   archivedOutputs?: ReadonlyMap<string, number> | undefined;
+  breakdowns?: ContextBreakdowns | null | undefined;
 }) {
   const turnOfRun = new Map<string, string>();
   const loadedNodes = new Set<string>();
@@ -197,6 +222,7 @@ export function contextTimeline({
   }
 
   const windows = new Map<string, Window>();
+  let nextWindowId = 0;
   const unresolved: Source[] = [];
   const raw = [];
   const maxTokens = new Map<string, number>();
@@ -206,7 +232,7 @@ export function contextTimeline({
   for (const turn of ordered) {
     const thread = turn.providerThreadId;
     const complete = nodes ? !missing.has(turn.id) : !windowed;
-    let window = windows.get(thread) ?? emptyWindow(true);
+    let window = windows.get(thread) ?? emptyWindow(nextWindowId++, true);
     if (!complete) window.known = false;
     const number = turnNumbers.get(turn.id) ?? null;
     const usage = turn.tokenUsage;
@@ -217,6 +243,8 @@ export function contextTimeline({
       thread,
       max,
       threshold: usage?.autoCompactThreshold ?? null,
+      windowId: window.id,
+      compactedWindow: window.compacted,
       known: window.known,
       pending: window.missingDetails > 0 || window.expired > 0,
       expired: window.expired,
@@ -250,7 +278,7 @@ export function contextTimeline({
             itemId: item.id as string | null,
           });
         }
-        window = emptyWindow(complete);
+        window = emptyWindow(nextWindowId++, complete, true);
         window.afterSize = item.afterTokenCount ?? null;
         window.summary = valueTokens(item.summary);
         compacted = true;
@@ -316,11 +344,42 @@ export function contextTimeline({
   // history or summaries. A tiny rest is an estimate that happens to match, not a system prompt.
   const baselines = new Map<string, number>();
   for (const point of raw) {
-    if (!point.known || point.pending || point.afterSize !== null || point.summary) continue;
+    if (
+      !point.known ||
+      point.pending ||
+      point.compactedWindow ||
+      point.afterSize !== null ||
+      point.summary
+    )
+      continue;
     const { user, reply, call, result } = point.sums;
     const rest = point.used - user - reply - call - result - point.sums.handoff;
     if (rest >= MIN_SYSTEM)
       baselines.set(point.thread, Math.min(baselines.get(point.thread) ?? Infinity, rest));
+  }
+
+  // When a compaction reports neither afterTokenCount nor a summary (e.g. Codex),
+  // the smallest residual above system + reasoning in that window estimates retained carry.
+  const carryBaselines = new Map<number, number>();
+  for (const point of raw) {
+    if (
+      !point.compactedWindow ||
+      !point.known ||
+      point.pending ||
+      point.afterSize !== null ||
+      point.summary
+    ) {
+      continue;
+    }
+    const system = baselines.get(point.thread) ?? 0;
+    if (!system) continue;
+    const { user, reply, call, result, handoff } = point.sums;
+    const rest = point.used - user - reply - call - result - handoff;
+    const excess = Math.max(0, rest - system - point.reasoning);
+    carryBaselines.set(
+      point.windowId,
+      Math.min(carryBaselines.get(point.windowId) ?? Infinity, excess),
+    );
   }
 
   // Windows share one append-only call array. Capture disjoint ranges rather
@@ -336,9 +395,21 @@ export function contextTimeline({
         additions[key] -= prior.sums[key];
     const thoughtAdded = entry.reasoning - (prior?.reasoning ?? 0);
 
-    const { sums, reasoning, known, pending, calls: _calls, count: _count, ...point } = entry;
+    const {
+      sums,
+      reasoning,
+      known,
+      pending,
+      windowId,
+      compactedWindow,
+      calls: _calls,
+      count: _count,
+      ...point
+    } = entry;
+    const breakdown = entry.kind === "turn" ? breakdowns?.[entry.key] : undefined;
     let parts: Parts | null = null;
     let trimmed = false;
+    let hasBreakdown = false;
     const system = baselines.get(point.thread) ?? 0;
     const text = sums.handoff + sums.user + sums.reply + sums.call + sums.result;
     // Missing history affects the residual, not the text we can already count.
@@ -349,7 +420,8 @@ export function contextTimeline({
       point.summary ||
       point.afterSize ||
       reasoning ||
-      system
+      system ||
+      breakdown
     ) {
       if (text > point.used) {
         // The harness dropped or shortened some of it, usually old tool results.
@@ -357,6 +429,10 @@ export function contextTimeline({
         const scale = point.used / text;
         parts = {
           system: 0,
+          tools: 0,
+          mcp: 0,
+          instructions: 0,
+          hooks: 0,
           carry: 0,
           handoff: sums.handoff * scale,
           other: 0,
@@ -369,23 +445,81 @@ export function contextTimeline({
       } else {
         const rest = point.used - text;
         // Reuse only a baseline observed in a complete window of this provider thread.
-        // The post-compaction measurement already includes the system prompt.
-        const fixed = Math.min(rest, system, point.afterSize ?? Infinity);
-        const carry = Math.min(
-          rest - fixed,
-          point.afterSize === null ? point.summary : point.afterSize - fixed,
-        );
-        const thought = Math.min(rest - fixed - carry, reasoning);
-        parts = {
-          ...sums,
-          system: fixed,
-          carry,
-          reasoning: thought,
-          other: rest - fixed - carry - thought,
-        };
+        // If afterSize >= system, it includes the system prompt; otherwise (e.g. Claude
+        // compactMetadata.postTokens) it measures only summary + preserved messages.
+        const fixed = Math.min(rest, system);
+        const rawCarry =
+          point.afterSize !== null
+            ? point.afterSize >= system
+              ? point.afterSize - fixed
+              : point.afterSize
+            : point.summary || (compactedWindow ? (carryBaselines.get(windowId) ?? 0) : 0);
+        const clientCarry = Math.min(rest - fixed, rawCarry);
+        if (breakdown) {
+          hasBreakdown = true;
+          const studioCarry = breakdown.compaction + breakdown.retained;
+          const carry = studioCarry > 0 ? studioCarry : clientCarry;
+          const wanted =
+            breakdown.system +
+            breakdown.tools +
+            breakdown.mcp +
+            breakdown.instructions +
+            breakdown.hooks +
+            carry;
+          if (wanted <= rest) {
+            const thought = Math.min(rest - wanted, reasoning);
+            parts = {
+              ...sums,
+              system: breakdown.system,
+              tools: breakdown.tools,
+              mcp: breakdown.mcp,
+              instructions: breakdown.instructions,
+              hooks: breakdown.hooks,
+              carry,
+              reasoning: thought,
+              other: rest - wanted - thought,
+            };
+          } else {
+            const scale = rest / wanted;
+            parts = {
+              ...sums,
+              system: breakdown.system * scale,
+              tools: breakdown.tools * scale,
+              mcp: breakdown.mcp * scale,
+              instructions: breakdown.instructions * scale,
+              hooks: breakdown.hooks * scale,
+              carry: carry * scale,
+              reasoning: 0,
+              other: 0,
+            };
+          }
+        } else {
+          const thought = Math.min(rest - fixed - clientCarry, reasoning);
+          parts = {
+            ...sums,
+            system: fixed,
+            tools: 0,
+            mcp: 0,
+            instructions: 0,
+            hooks: 0,
+            carry: clientCarry,
+            reasoning: thought,
+            other: rest - fixed - clientCarry - thought,
+          };
+        }
       }
     }
-    return { ...point, known, pending, parts, trimmed, contributors, additions, thoughtAdded };
+    return {
+      ...point,
+      known,
+      pending,
+      parts,
+      trimmed,
+      hasBreakdown,
+      contributors,
+      additions,
+      thoughtAdded,
+    };
   });
   const latest = raw.findLast((point) => point.kind === "turn");
   return {

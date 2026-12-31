@@ -19,7 +19,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { useContextData } from "./contextData";
 import { PARTS } from "./contextModel";
-import { partColor, usePartLabels } from "./ContextView";
+import { partColor, partLabel, STUDIO_PARTS, usePartLabels } from "./ContextView";
 import { tokenDetails } from "./metrics";
 import { rate } from "./parts";
 import { useThreadStats } from "./records";
@@ -119,16 +119,19 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
   const latest = data.points.findLast((point) => point.kind === "turn");
   const max = context?.maxTokens || null;
   const parts = [
-    ...PARTS.map(
-      (part) =>
+    ...PARTS.flatMap((part) => {
+      const value = latest?.parts?.[part];
+      if (STUDIO_PARTS.has(part) && !value) return [];
+      return [
         [
           part === "other" && latest && (!latest.known || latest.pending)
             ? gt`Unknown`
-            : labels[part],
-          latest?.parts?.[part],
+            : partLabel(part, labels, latest),
+          value,
           partColor(part, latest),
         ] as const,
-    ),
+      ];
+    }),
     [gt`Free`, max ? context?.remainingTokens : null, "bg-muted-foreground/10"] as const,
   ];
   const threshold = context?.autoCompactThreshold;

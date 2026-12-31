@@ -85,6 +85,27 @@ const readRecords = (url: string) =>
     catch: (cause) => new StudioError({ cause }),
   }).pipe(Effect.timeout(8_000), Effect.flatMap(decodeRecords));
 
+/** Per-turn context overhead estimated from the harness's local session logs. */
+const ContextBreakdown = Schema.Struct({
+  system: Count,
+  tools: Count,
+  mcp: Count,
+  instructions: Count,
+  hooks: Count,
+  compaction: Count,
+  retained: Count,
+});
+export type ContextBreakdown = typeof ContextBreakdown.Type;
+export type ContextBreakdowns = Readonly<Record<string, ContextBreakdown>>;
+
+const decodeBreakdowns = Schema.decodeUnknownEffect(Schema.Record(Schema.String, ContextBreakdown));
+
+const readBreakdowns = (url: string) =>
+  Effect.tryPromise({
+    try: (signal) => fetchStudio(url, signal),
+    catch: (cause) => new StudioError({ cause }),
+  }).pipe(Effect.timeout(8_000), Effect.flatMap(decodeBreakdowns));
+
 /** For one read outside a component. Null when Studio has no answer. */
 export function fetchTurnRecords(thread: ScopedThreadRef, signal: AbortSignal) {
   const saved = readLocalStorageValue(STORAGE_KEY, AUTO, Schema.String);
@@ -101,6 +122,13 @@ const recordsAtom = Atom.family((url: string) =>
   ),
 );
 
+const breakdownsAtom = Atom.family((url: string) =>
+  Atom.make(readBreakdowns(url)).pipe(
+    Atom.setIdleTTL(5 * 60_000),
+    Atom.withLabel("r3code:context-breakdowns"),
+  ),
+);
+
 const LIVE_MS = 5_000;
 // Some harnesses write a call down only after T3 has closed the turn.
 const SETTLE_MS = 3_000;
@@ -110,6 +138,25 @@ export function useTurnRecords(thread: ScopedThreadRef, running: boolean) {
   const [origin] = useStudio(thread.environmentId);
   const url = studioUrl(origin, "/speed", thread);
   const atom = url ? recordsAtom(url) : null;
+  const { refresh } = useEnvironmentQueryRefresh(atom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Studio cannot push, so a running turn is read on a timer.
+  useEffect(() => {
+    if (!url) return;
+    const read = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    read();
+    const timer = running ? setInterval(read, LIVE_MS) : setTimeout(read, SETTLE_MS);
+    return () => clearInterval(timer);
+  }, [url, running, refresh]);
+  return useEnvironmentQueryData(atom);
+}
+
+/** The thread's per-turn context overhead breakdowns from Studio logs. Null without Studio. */
+export function useContextBreakdowns(thread: ScopedThreadRef, running: boolean) {
+  const [origin] = useStudio(thread.environmentId);
+  const url = studioUrl(origin, "/context", thread);
+  const atom = url ? breakdownsAtom(url) : null;
   const { refresh } = useEnvironmentQueryRefresh(atom);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Studio cannot push, so a running turn is read on a timer.
   useEffect(() => {
