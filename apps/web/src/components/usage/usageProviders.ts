@@ -56,6 +56,18 @@ export const PROVIDER_PRESENTATION = {
     color: "#0866ff",
     driverKind: ProviderDriverKind.make("muse"),
   },
+  mistralVibe: {
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Proper product brand name.
+    label: "Mistral Vibe",
+    color: "#fa520f",
+    driverKind: ProviderDriverKind.make("mistralVibe"),
+  },
+  fireworksNexus: {
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Proper product brand name.
+    label: "Fireworks Nexus",
+    color: "#ff6b35",
+    driverKind: ProviderDriverKind.make("fireworksNexus"),
+  },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
 export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];

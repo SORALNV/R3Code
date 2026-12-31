@@ -1,0 +1,446 @@
+"""Usage summary buckets for Mistral Vibe and Fireworks Nexus from local session logs.
+
+Every file here is only read. Returns a `UsageSummary`-shaped payload compatible with
+`@t3tools/contracts/usage` (contractVersion 6) so the R3Code Usage page can merge Mistral Vibe
+and Fireworks Nexus tokens, sessions, and estimated costs without touching the T3 server.
+"""
+
+import collections
+import datetime
+import json
+import os
+import pathlib
+import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import speed
+
+CONTRACT_VERSION = 6
+HOUR_MS = 3_600_000
+
+# Cache parsed per-file call records by (dev, ino, mtime_ns, size) to keep refreshes fast.
+_FILE_CACHE = collections.OrderedDict()
+MAX_CACHED_FILES = 512
+
+
+def _cached(path, parser):
+    stat = path.stat()
+    key = (stat.st_dev, stat.st_ino, parser)
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    kept, value = _FILE_CACHE.pop(key, (None, None))
+    if kept != stamp:
+        value = parser(path)
+    _FILE_CACHE[key] = (stamp, value)
+    while len(_FILE_CACHE) > MAX_CACHED_FILES:
+        _FILE_CACHE.popitem(last=False)
+    return value
+
+
+def _parse_iso_ms(value):
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.UTC)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def _day_bounds_ms(since_day, until_day, tz):
+    start = datetime.datetime.fromisoformat(since_day + "T00:00:00").replace(tzinfo=tz)
+    end = datetime.datetime.fromisoformat(until_day + "T00:00:00").replace(tzinfo=tz) + datetime.timedelta(
+        days=1
+    )
+    return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+
+
+def _vibe_session_model(session_dir):
+    summary_path = session_dir / "listing-summary.json"
+    try:
+        data = json.loads(summary_path.read_text(encoding="utf-8"))
+        model = ((data.get("entry") or {}).get("metadata") or {}).get("active_model")
+        if isinstance(model, str) and model.strip():
+            return model.strip()
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return "mistral-vibe"
+
+
+def _parse_vibe_journal(path):
+    """Returns list of (stamp_ms, uncached_in, cached_in, out_tok)."""
+    records = []
+    now_ms = None
+    ended = {}
+    usages = {}
+    with path.open("rb") as file:
+        for line in file:
+            if not any(
+                mark in line for mark in (b'"core_input"', b'"completion_succeeded"')
+            ):
+                continue
+            try:
+                entry = json.loads(line)
+                payload = entry.get("payload") or {}
+                kind = entry.get("type")
+                if kind == "core_input":
+                    inp = payload.get("input") or {}
+                    stamp = (inp.get("determinism") or {}).get("time_unix_ms")
+                    if isinstance(stamp, (int, float)):
+                        now_ms = int(stamp)
+                    cmd = inp.get("command") or {}
+                    if cmd.get("type") == "completion_succeeded" and cmd.get("action_id"):
+                        ended[cmd["action_id"]] = now_ms
+                elif kind == "action_result":
+                    res = payload.get("result") or {}
+                    if res.get("type") == "completion_succeeded":
+                        action_id = payload.get("action_id")
+                        usage = (res.get("result") or {}).get("usage") or {}
+                        usages[action_id] = (ended.get(action_id) or now_ms, usage)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+    for stamp_ms, usage in usages.values():
+        if stamp_ms is None:
+            continue
+        inp_tok = max(0, int(usage.get("input_tokens") or 0))
+        cached_tok = min(inp_tok, max(0, int(usage.get("cached_input_tokens") or 0)))
+        uncached_tok = max(0, inp_tok - cached_tok)
+        out_tok = max(0, int(usage.get("output_tokens") or 0))
+        if uncached_tok or cached_tok or out_tok:
+            records.append((stamp_ms, uncached_tok, cached_tok, out_tok))
+    return records
+
+
+def _parse_dsh_fireworks(path):
+    """Returns list of (stamp_ms, model, uncached_in, cached_in, out_tok) for Fireworks calls."""
+    records = []
+    cur_provider = None
+    cur_model = "fireworks-nexus"
+    for line in speed.unpacked(path):
+        if not any(
+            mark in line
+            for mark in (b'"request/header"', b'"model/selection"', b'"assistant/message"')
+        ):
+            continue
+        try:
+            entry = json.loads(line)
+            kind = entry.get("type")
+            data = entry.get("data") or {}
+            if kind == "request/header":
+                cfg = (data.get("header") or {}).get("config") or {}
+                if isinstance(cfg.get("provider"), str):
+                    cur_provider = cfg["provider"]
+                if isinstance(cfg.get("model"), str) and cfg["model"].strip():
+                    cur_model = cfg["model"].strip()
+            elif kind == "model/selection":
+                if isinstance(data.get("provider"), str):
+                    cur_provider = data["provider"]
+                if isinstance(data.get("model"), str) and data["model"].strip():
+                    cur_model = data["model"].strip()
+            elif kind == "assistant/message" and cur_provider == "fireworks":
+                usage = data.get("usage") or {}
+                stamp_ms = entry.get("time")
+                if not isinstance(stamp_ms, (int, float)):
+                    continue
+                uncached_tok = max(0, int(usage.get("inputTokens") or 0))
+                cached_tok = max(0, int(usage.get("cacheReadTokens") or 0))
+                out_tok = max(0, int(usage.get("outputTokens") or 0))
+                if uncached_tok or cached_tok or out_tok:
+                    records.append(
+                        (int(stamp_ms), cur_model, uncached_tok, cached_tok, out_tok)
+                    )
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return records
+
+
+def _load_rates():
+    path = speed.T3 / "usage-model-rates.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return doc.get("document") or {}, doc.get("fetchedAt")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}, None
+
+
+def _lookup_rate(rates, model):
+    if not rates or not model:
+        return None
+    for candidate in (
+        model,
+        model.lower(),
+        model.replace("p", "."),
+        model.removesuffix("-ultrafast"),
+    ):
+        if candidate in rates and isinstance(rates[candidate], dict):
+            return rates[candidate]
+    return None
+
+
+def _cost_for_call(rate, uncached_in, cached_in, out_tok):
+    if not rate:
+        return None
+    in_cost = rate.get("input_cost_per_token")
+    out_cost = rate.get("output_cost_per_token")
+    cache_cost = rate.get("cache_read_input_token_cost")
+    if in_cost is None or out_cost is None:
+        return None
+    c_in = uncached_in * in_cost
+    c_cache = cached_in * (cache_cost if cache_cost is not None else in_cost)
+    c_out = out_tok * out_cost
+    savings = max(0.0, cached_in * in_cost - c_cache)
+    return (c_in + c_cache + c_out, savings, (c_in, c_cache, c_out))
+
+
+def _volume_id(path):
+    try:
+        st = path.stat()
+        return f"{st.st_dev}:{st.st_ino}"
+    except OSError:
+        return "missing"
+
+
+def summarize(
+    env_id,
+    since_day,
+    until_day,
+    time_zone="UTC",
+    resolution="day",
+    since_time=None,
+    until_time=None,
+    vibe_root=None,
+    dsh_root=None,
+    rates_override=None,
+):
+    started = time.monotonic()
+    try:
+        tz = ZoneInfo(time_zone)
+    except ZoneInfoNotFoundError:
+        tz = ZoneInfo("UTC")
+        time_zone = "UTC"
+
+    hourly = resolution == "hour"
+    since_ms = _parse_iso_ms(since_time)
+    until_ms = _parse_iso_ms(until_time)
+    if since_ms is None or until_ms is None:
+        since_ms, until_ms = _day_bounds_ms(since_day, until_day, tz)
+
+    if rates_override is not None:
+        rates, fetched_at = rates_override, None
+    else:
+        rates, fetched_at = _load_rates()
+
+    vibe_dir = pathlib.Path(vibe_root) if vibe_root is not None else speed.VIBE
+    dsh_dir = pathlib.Path(dsh_root) if dsh_root is not None else speed.DSH
+
+    buckets = {}
+    vibe_sessions = set()
+    vibe_files = 0
+    nexus_sessions = set()
+    nexus_files = 0
+
+    def add_record(provider, source_path, session_id, stamp_ms, model, uncached_in, cached_in, out_tok):
+        if stamp_ms < since_ms or stamp_ms >= until_ms:
+            return
+        local_dt = datetime.datetime.fromtimestamp(stamp_ms / 1000, tz=tz)
+        day = local_dt.strftime("%Y-%m-%d")
+        if day < since_day or day > until_day:
+            return
+        hour_start = None
+        if hourly:
+            hour_idx = int((stamp_ms - since_ms) // HOUR_MS)
+            h_ms = since_ms + hour_idx * HOUR_MS
+            hour_start = datetime.datetime.fromtimestamp(
+                h_ms / 1000, tz=datetime.UTC
+            ).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+        key = (day, hour_start, provider, model, source_path)
+        entry = buckets.get(key)
+        if entry is None:
+            entry = {
+                "day": day,
+                "hourStart": hour_start,
+                "provider": provider,
+                "model": model,
+                "sourcePath": source_path,
+                "uncached": 0,
+                "cached": 0,
+                "out": 0,
+                "cost": 0.0,
+                "savings": 0.0,
+                "priced_cached": 0,
+                "cat_in": 0.0,
+                "cat_cache": 0.0,
+                "cat_out": 0.0,
+                "records": 0,
+                "unpriced_records": 0,
+                "unpriced_tokens": 0,
+                "sessions": set(),
+            }
+            buckets[key] = entry
+
+        entry["uncached"] += uncached_in
+        entry["cached"] += cached_in
+        entry["out"] += out_tok
+        entry["records"] += 1
+        entry["sessions"].add(session_id)
+        if provider == "mistralVibe":
+            vibe_sessions.add(session_id)
+        else:
+            nexus_sessions.add(session_id)
+
+        priced = _cost_for_call(_lookup_rate(rates, model), uncached_in, cached_in, out_tok)
+        if priced is None:
+            entry["unpriced_records"] += 1
+            entry["unpriced_tokens"] += uncached_in + cached_in + out_tok
+        else:
+            cost_usd, savings_usd, (ci, cc, co) = priced
+            entry["cost"] += cost_usd
+            entry["savings"] += savings_usd
+            entry["priced_cached"] += cached_in
+            entry["cat_in"] += ci
+            entry["cat_cache"] += cc
+            entry["cat_out"] += co
+
+    mtime_cutoff = since_ms / 1000 - 86400
+
+    # 1. Mistral Vibe
+    if vibe_dir.exists():
+        source_path = str(vibe_dir.resolve())
+        for session_dir in vibe_dir.iterdir():
+            journal_dir = session_dir / "journal"
+            if not journal_dir.is_dir():
+                continue
+            model = None
+            for path in journal_dir.glob("*.jsonl"):
+                try:
+                    st = path.stat()
+                except OSError:
+                    continue
+                if st.st_size == 0 or st.st_mtime < mtime_cutoff:
+                    continue
+                vibe_files += 1
+                try:
+                    recs = _cached(path, _parse_vibe_journal)
+                except OSError:
+                    continue
+                if not recs:
+                    continue
+                if model is None:
+                    model = _vibe_session_model(session_dir)
+                sid = session_dir.name
+                for stamp_ms, u_in, c_in, out_tok in recs:
+                    add_record(
+                        "mistralVibe", source_path, sid, stamp_ms, model, u_in, c_in, out_tok
+                    )
+
+    # 2. Fireworks Nexus (DeepSeek Harness sessions routed to Fireworks)
+    if dsh_dir.exists():
+        source_path = str(dsh_dir.resolve())
+        for path in dsh_dir.glob("*/*/session.v*.jsonl.zstd"):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            if st.st_size < 100 or st.st_mtime < mtime_cutoff:
+                continue
+            nexus_files += 1
+            try:
+                recs = _cached(path, _parse_dsh_fireworks)
+            except OSError:
+                continue
+            if not recs:
+                continue
+            sid = path.parent.name
+            for stamp_ms, model, u_in, c_in, out_tok in recs:
+                add_record(
+                    "fireworksNexus", source_path, sid, stamp_ms, model, u_in, c_in, out_tok
+                )
+
+    out_buckets = []
+    for entry in buckets.values():
+        cost_source = (
+            "unpriced"
+            if entry["unpriced_records"] == entry["records"]
+            else "modelPriced"
+        )
+        bucket = {
+            "day": entry["day"],
+            "provider": entry["provider"],
+            "model": entry["model"],
+            "sourcePath": entry["sourcePath"],
+            "totals": {
+                "uncachedInputTokens": entry["uncached"],
+                "cachedInputTokens": entry["cached"],
+                "cacheCreationTokens": 0,
+                "outputTokens": entry["out"],
+                "reasoningTokens": 0,
+            },
+            "costUsd": round(entry["cost"], 6),
+            "cacheSavingsUsd": round(entry["savings"], 6),
+            "pricedCachedInputTokens": entry["priced_cached"],
+            "costSource": cost_source,
+            "records": entry["records"],
+            "unpricedRecords": entry["unpriced_records"],
+            "unpricedTokens": entry["unpriced_tokens"],
+            "sessions": len(entry["sessions"]),
+        }
+        if entry["hourStart"] is not None:
+            bucket["hourStart"] = entry["hourStart"]
+        if cost_source == "modelPriced":
+            bucket["categoryCostUsd"] = {
+                "input": round(entry["cat_in"], 6),
+                "cacheRead": round(entry["cat_cache"], 6),
+                "cacheWrite": 0.0,
+                "output": round(entry["cat_out"], 6),
+            }
+        out_buckets.append(bucket)
+
+    sources = [
+        {
+            "fingerprint": {
+                "hostId": env_id,
+                "provider": "mistralVibe",
+                "resolvedHomePath": str(vibe_dir.resolve()) if vibe_dir.exists() else str(vibe_dir),
+                "volumeId": _volume_id(vibe_dir),
+            },
+            "status": "ok" if vibe_dir.exists() else "missing",
+            "scannedFiles": vibe_files,
+            "skippedFiles": 0,
+            "malformedRecords": 0,
+            "distinctSessions": len(vibe_sessions),
+            "message": None,
+        },
+        {
+            "fingerprint": {
+                "hostId": env_id,
+                "provider": "fireworksNexus",
+                "resolvedHomePath": str(dsh_dir.resolve()) if dsh_dir.exists() else str(dsh_dir),
+                "volumeId": _volume_id(dsh_dir),
+            },
+            "status": "ok" if dsh_dir.exists() else "missing",
+            "scannedFiles": nexus_files,
+            "skippedFiles": 0,
+            "malformedRecords": 0,
+            "distinctSessions": len(nexus_sessions),
+            "message": None,
+        },
+    ]
+
+    return {
+        "contractVersion": CONTRACT_VERSION,
+        "readAt": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "timeZone": time_zone,
+        "sinceDay": since_day,
+        "untilDay": until_day,
+        "buckets": out_buckets,
+        "sources": sources,
+        "pricing": {
+            "status": "cached" if rates else "unavailable",
+            "source": "r3code-studio",
+            "fetchedAt": fetched_at,
+            "knownModels": len(rates),
+        },
+        "scanDurationMs": int((time.monotonic() - started) * 1000),
+    }

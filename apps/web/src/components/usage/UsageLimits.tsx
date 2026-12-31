@@ -425,6 +425,12 @@ export function UsageLimitsSection({
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
   const isVisible = (driver: ServerProvider["driver"]) => !hiddenDrivers.has(driver);
+  const isQuotaSourceVisible = (source: { readonly id: string; readonly label: string }) => {
+    const tag = `${source.id} ${source.label}`;
+    if (hiddenProviders.has("mistralVibe") && /mistral|vibe/i.test(tag)) return false;
+    if (hiddenProviders.has("fireworksNexus") && /fireworks|nexus/i.test(tag)) return false;
+    return true;
+  };
   const selected = new Map(
     [...presentations].flatMap(([id, presentation]) => {
       if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) return [];
@@ -439,6 +445,7 @@ export function UsageLimitsSection({
               ...config,
               providers: config.providers.filter((provider) => isVisible(provider.driver)),
               usageLimitSources: config.usageLimitSources?.flatMap((source) => {
+                if (!isQuotaSourceVisible(source)) return [];
                 const accounts = source.accounts.filter((account) => isVisible(account.driver));
                 return accounts.length === 0 && source.accounts.length > 0
                   ? []

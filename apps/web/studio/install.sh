@@ -44,7 +44,7 @@ path=str(root/"service.log")
 pathlib.Path(plist).write_bytes(plistlib.dumps(dict(Label=label,ProgramArguments=[sys.executable,"-B",str(root/"studio.py")],RunAtLoad=True,KeepAlive=True,StandardErrorPath=path,StandardOutPath=path)))
 PY
 python3 -B access.py init "$(command -v tailscale)"
-cp access.py studio.py speed.py context_breakdown.py vibe_quota.py nexus_quota.py app.js style.css index.html "$dir/"
+cp access.py studio.py speed.py context_breakdown.py usage_summary.py vibe_quota.py nexus_quota.py app.js style.css index.html "$dir/"
 if launchctl bootout "$scope/$label" 2>/dev/null; then sleep 2; fi
 launchctl bootstrap "$scope" "$plist" || { sleep 2; launchctl bootstrap "$scope" "$plist"; }
 for _ in {1..20}; do

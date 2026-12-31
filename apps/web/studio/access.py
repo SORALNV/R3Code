@@ -26,6 +26,7 @@ ROUTES = {
     "/vibe",
     "/speed",
     "/context",
+    "/usage",
     "/counts",
     "/security",
 }

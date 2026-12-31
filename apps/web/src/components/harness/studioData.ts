@@ -1,4 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { UsageSummary, type UsageSummaryInput } from "@t3tools/contracts/usage";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -126,6 +128,42 @@ const breakdownsAtom = Atom.family((url: string) =>
   Atom.make(readBreakdowns(url)).pipe(
     Atom.setIdleTTL(5 * 60_000),
     Atom.withLabel("r3code:context-breakdowns"),
+  ),
+);
+
+const decodeUsageSummary = Schema.decodeUnknownEffect(UsageSummary);
+
+const readStudioUsage = (url: string) =>
+  Effect.tryPromise({
+    try: (signal) => fetchStudio(url, signal),
+    catch: (cause) => new StudioError({ cause }),
+  }).pipe(Effect.timeout(10_000), Effect.flatMap(decodeUsageSummary));
+
+export function studioUsageUrl(
+  environmentId: EnvironmentId,
+  serverUrl: string | undefined,
+  input: UsageSummaryInput,
+): string {
+  if (!r3) return "";
+  const saved = readLocalStorageValue(STORAGE_KEY, AUTO, Schema.String);
+  const origin = resolveOrigin(saved, serverUrl);
+  if (!origin) return "";
+  const query = new URLSearchParams({
+    env: environmentId,
+    sinceDay: input.sinceDay,
+    untilDay: input.untilDay,
+    timeZone: input.timeZone,
+    resolution: input.resolution ?? "day",
+  });
+  if (input.sinceTime) query.set("sinceTime", input.sinceTime);
+  if (input.untilTime) query.set("untilTime", input.untilTime);
+  return `${origin}/usage?${query.toString()}`;
+}
+
+export const studioUsageAtom = Atom.family((url: string) =>
+  Atom.make(readStudioUsage(url)).pipe(
+    Atom.setIdleTTL(5 * 60_000),
+    Atom.withLabel("r3code:studio-usage"),
   ),
 );
 

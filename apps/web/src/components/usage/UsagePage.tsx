@@ -1131,6 +1131,26 @@ function ProviderMark({
   readonly className: string;
 }) {
   const presentation = PROVIDER_PRESENTATION[provider];
+  if (provider === "mistralVibe") {
+    return (
+      <svg viewBox="0 0 16 16" aria-hidden className={cn("shrink-0", className)} fill="none">
+        <path
+          d="M2 3h2.5v2.5H2V3Zm9.5 0H14v2.5h-2.5V3ZM2 5.5h5V8H2V5.5Zm7 0h5V8H9V5.5ZM2 8h12v2.5H2V8Zm0 2.5h2.5V13H2v-2.5Zm4.75 0h2.5V13h-2.5v-2.5Zm4.75 0H14V13h-2.5v-2.5Z"
+          fill={presentation.color}
+        />
+      </svg>
+    );
+  }
+  if (provider === "fireworksNexus") {
+    return (
+      <svg viewBox="0 0 16 16" aria-hidden className={cn("shrink-0", className)} fill="none">
+        <path
+          d="M8 1.5 9.6 5.6 13.8 4.4 11 8l2.8 3.6-4.2-1.2L8 14.5l-1.6-4.1-4.2 1.2L5 8 2.2 4.4l4.2 1.2L8 1.5Z"
+          fill={presentation.color}
+        />
+      </svg>
+    );
+  }
   return (
     <ProviderInstanceIcon
       driverKind={presentation.driverKind}

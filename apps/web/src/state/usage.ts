@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope, AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { UsageProviderKind, UsageSummaryInput } from "@t3tools/contracts/usage";
+import type { UsageProviderKind, UsageSummary, UsageSummaryInput } from "@t3tools/contracts/usage";
 import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
 import {
   resolveUsageAccess,
@@ -17,10 +17,29 @@ import {
   selectEnvironmentUsage,
   type EnvironmentUsageStatus,
 } from "@t3tools/client-runtime/state/usage-selection";
+import { studioUsageAtom, studioUsageUrl } from "../components/harness/studioData";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
-import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
+import {
+  environmentSession,
+  readEnvironmentScope,
+  readPreparedConnection,
+  sessionHasScope,
+} from "./session";
+
+function mergeStudioUsage(
+  serverSummary: UsageSummary | null,
+  studioSummary: UsageSummary | null,
+): UsageSummary | null {
+  if (!studioSummary) return serverSummary;
+  if (!serverSummary) return studioSummary;
+  return {
+    ...serverSummary,
+    buckets: [...serverSummary.buckets, ...studioSummary.buckets],
+    sources: [...serverSummary.sources, ...studioSummary.sources],
+  };
+}
 
 const usageByWindowAtom = Atom.family((windowKey: string) =>
   Atom.make((get): readonly EnvironmentUsageStatus[] => {
@@ -60,7 +79,14 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
           ),
         }),
       );
-      const summary = AsyncResult.getOrElse(result, () => null);
+      const serverSummary = AsyncResult.getOrElse(result, () => null);
+      const studioUrl = isConnected
+        ? studioUsageUrl(environmentId, readPreparedConnection(environmentId)?.httpBaseUrl, input)
+        : "";
+      const studioSummary = studioUrl
+        ? AsyncResult.getOrElse(get(studioUsageAtom(studioUrl)), () => null)
+        : null;
+      const summary = mergeStudioUsage(serverSummary, studioSummary);
       statuses.push({
         environmentId,
         label: presentation.entry.target.label,
@@ -151,8 +177,18 @@ export function useUsage(
   }
   const { environments, selectedEnvironments, merged } = current;
 
-  const refresh = (nextInput?: UsageSummaryInput) =>
-    refreshUsage({
+  const refresh = (nextInput?: UsageSummaryInput) => {
+    const resolved = nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput);
+    for (const environment of selectedEnvironments) {
+      if (!environment.isConnected) continue;
+      const url = studioUsageUrl(
+        environment.environmentId,
+        readPreparedConnection(environment.environmentId)?.httpBaseUrl,
+        resolved,
+      );
+      if (url) appAtomRegistry.refresh(studioUsageAtom(url));
+    }
+    return refreshUsage({
       registry: appAtomRegistry,
       server: serverEnvironment,
       presentations: environmentPresentations,
@@ -163,8 +199,9 @@ export function useUsage(
             readEnvironmentScope(environment.environmentId, AuthDiagnosticsReadScope),
         )
         .map(({ environmentId }) => environmentId),
-      input: nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput),
+      input: resolved,
     });
+  };
 
   const answeredCount = selectedEnvironments.filter(
     (environment) => environment.summary !== null,
