@@ -1,6 +1,6 @@
 /** The fixed identity of R3Code's dedicated settings chat. */
-export const R3CODE_SETTINGS_THREAD_GROUP_ID = "r3code-settings";
-export const R3CODE_SETTINGS_THREAD_TITLE = "R3Code Settings";
+const R3CODE_SETTINGS_THREAD_GROUP_ID = "r3code-settings";
+const R3CODE_SETTINGS_THREAD_TITLE = "R3Code Settings";
 
 export const isR3CodeSettingsThread = (thread: {
   readonly title: string;

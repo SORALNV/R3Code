@@ -4,7 +4,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 /** The 5-hour/session windows this feature watches. */
 const SESSION_MINUTES = 5 * 60;
 /** A stale reading cannot justify stopping a running turn. */
-export const MAX_USAGE_READING_AGE_MS = 30 * 60 * 1000;
+const MAX_USAGE_READING_AGE_MS = 30 * 60 * 1000;
 
 export interface PausedProvider {
   readonly instanceId: string;

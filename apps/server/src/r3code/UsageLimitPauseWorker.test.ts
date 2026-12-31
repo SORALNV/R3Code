@@ -10,8 +10,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ThreadManagement from "./ThreadManagementService.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as UsageLimitPauseWorker from "./UsageLimitPauseWorker.ts";
 
 const startMs = Date.parse("2026-12-31T06:00:00.000Z");
