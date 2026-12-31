@@ -14,10 +14,77 @@ import { render } from "../../../test/render";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import { Agents } from "./Agents";
+import { ContextChart } from "./ContextChart";
 import { ContextView } from "./ContextView";
 import { Stats } from "./Stats";
 import { Telemetry } from "./Telemetry";
 import { HarnessTabs, HistoryButton, Trajectory, type HarnessView } from "./TrajectoryView";
+
+it("keeps the Context graph in place while moving between turns with different breakdowns", async () => {
+  const makeSegments = (...labels: string[]) =>
+    labels.map((name) => ({
+      key: name,
+      name,
+      value: 42,
+      color: "bg-blue-500",
+      fill: "var(--color-blue-500)",
+    }));
+  const point = {
+    max: 200_000,
+    compacted: false,
+    source: null,
+    description: "",
+  };
+  await using screen = await render(
+    <div className="w-128">
+      <ContextChart
+        info={() => {
+          throw new Error("Fixture has no provider labels");
+        }}
+        onOpen={() => {}}
+        points={[
+          {
+            ...point,
+            key: "earlier",
+            label: "1",
+            title: "Turn 1 · 42 tok",
+            used: 42,
+            segments: makeSegments("Unknown"),
+            note: "Breakdown unavailable",
+          },
+          {
+            ...point,
+            key: "latest",
+            label: "2",
+            title: "Turn 2 · 252 / 200k tok · +210",
+            used: 252,
+            segments: makeSegments(
+              "System prompt",
+              "Tool schemas",
+              "Retained after compaction",
+              "Your messages",
+              "Replies",
+              "Tool results",
+            ),
+          },
+        ]}
+      />
+    </div>,
+    { router: false },
+  );
+  const graph = screen.getByRole("img", { name: "Context over time" });
+  await expect.element(screen.getByText("Retained after compaction")).toBeVisible();
+  const top = graph.element().getBoundingClientRect().top;
+  await userEvent.hover(graph, { position: { x: 10, y: 10 } });
+  await expect.element(screen.getByText("Breakdown unavailable")).toBeVisible();
+  expect(graph.element().getBoundingClientRect().top).toBeCloseTo(top, 1);
+  await expect.element(screen.getByText("Retained after compaction")).not.toBeInTheDocument();
+  await userEvent.hover(graph, {
+    position: { x: graph.element().getBoundingClientRect().width - 10, y: 10 },
+  });
+  await expect.element(screen.getByText("Retained after compaction")).toBeVisible();
+  expect(graph.element().getBoundingClientRect().top).toBeCloseTo(top, 1);
+});
 
 it("switches from telemetry to lanes, inspects a tool and searches its result", async () => {
   const fixture = makeStreamingTimelineFixture("Streaming");

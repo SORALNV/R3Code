@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { useId, useState, type PointerEvent } from "react";
 import { cn } from "~/lib/utils";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { compact } from "./parts";
 import { monotonePath, nearestIndex } from "./speedCurve";
 import { sourceSegments, type Source } from "./sourceModel";
@@ -125,30 +126,50 @@ export function buildContextChart(points: readonly ContextChartPoint[]) {
 }
 
 function Legend({
+  categories,
   segments,
   total,
 }: {
+  readonly categories: readonly Area[];
   readonly segments: readonly ContextChartSegment[];
   readonly total: number;
 }) {
+  const values = new Map(segments.map((segment) => [segment.key, segment]));
   return (
-    <dl className="flex flex-wrap gap-x-4 gap-y-1">
-      {segments.map(({ key, name, value, color }) => (
-        <div key={key} className="flex items-center gap-1.5">
-          <span aria-hidden className={cn("size-2 rounded-sm", color)} />
-          <dt className="text-muted-foreground">{name}</dt>
-          <dd>
-            {compact(Math.round(value))}{" "}
-            <span className="text-muted-foreground">
-              {total > 0
-                ? ((value / total) * 100).toFixed(
-                    value / total < 0.1 || (value / total < 1 && value / total >= 0.995) ? 1 : 0,
-                  ) + "%"
-                : missingValue}
-            </span>
-          </dd>
-        </div>
-      ))}
+    // Every category with data gets the same slot on every turn. Empty slots keep
+    // the graph under the pointer when a turn reports fewer categories.
+    <dl className="grid auto-rows-5 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4 gap-y-1">
+      {categories.map(({ key }) => {
+        const segment = values.get(key);
+        if (!segment || segment.value < 1) {
+          return (
+            <div key={key} aria-hidden>
+              <dt />
+              <dd />
+            </div>
+          );
+        }
+        const { name, value, color } = segment;
+        const ratio = total > 0 ? value / total : null;
+        const share =
+          ratio === null
+            ? missingValue
+            : (ratio * 100).toFixed(ratio < 0.1 || (ratio < 1 && ratio >= 0.995) ? 1 : 0) + "%";
+        return (
+          <div key={key} className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden className={cn("size-2 shrink-0 rounded-sm", color)} />
+            <Tooltip>
+              <TooltipTrigger render={<dt className="min-w-0 truncate text-muted-foreground" />}>
+                {name}
+              </TooltipTrigger>
+              <TooltipPopup>{name}</TooltipPopup>
+            </Tooltip>
+            <dd className="ms-auto shrink-0 whitespace-nowrap tabular-nums">
+              {compact(Math.round(value))} <span className="text-muted-foreground">{share}</span>
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }
@@ -193,15 +214,23 @@ export function ContextChart({
   return (
     <div className="space-y-2">
       <div className="min-h-12 space-y-1">
-        <p className="flex flex-wrap items-center gap-x-2">
-          <span>{active.title}</span>
-          {active.source && <SourceName source={active.source} info={info} />}
+        <p className="flex h-5 min-w-0 items-center gap-x-2">
+          <Tooltip>
+            <TooltipTrigger render={<span className="min-w-0 truncate tabular-nums" />}>
+              {active.title}
+            </TooltipTrigger>
+            <TooltipPopup>{active.title}</TooltipPopup>
+          </Tooltip>
+          {active.source && <SourceName source={active.source} info={info} className="min-w-0" />}
         </p>
         <Legend
-          segments={active.segments.filter((segment) => segment.value >= 1)}
+          categories={chart.areas.filter((area) => area.hasValue)}
+          segments={active.segments}
           total={active.used}
         />
-        {active.note && <p className="text-muted-foreground">{active.note}</p>}
+        {chart.points.some((point) => point.note) && (
+          <p className="h-5 truncate text-muted-foreground">{active.note}</p>
+        )}
       </div>
       <div className="flex justify-end">
         <ZoomButtons zoomBy={zoomBy} showAll={showAll} />
