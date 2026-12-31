@@ -930,35 +930,6 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
-export interface LaunchThreadCommandInput extends CommandMetadata {
-  readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
-  readonly title: string;
-  readonly modelSelection: ModelSelection;
-  readonly runtimeMode: RuntimeMode;
-  readonly interactionMode: ProviderInteractionMode;
-  readonly group?: ThreadGroup;
-}
-
-export const launchThread = Effect.fn("EnvironmentCommands.launchThread")(function* (
-  input: LaunchThreadCommandInput,
-) {
-  const commandId = yield* allocateCommandId(input);
-  return yield* request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
-    commandId,
-    creationSource: input.creationSource ?? "web",
-    threadId: input.threadId,
-    projectId: input.projectId,
-    title: input.title,
-    generateTitle: false,
-    modelSelection: input.modelSelection,
-    runtimeMode: input.runtimeMode,
-    interactionMode: input.interactionMode,
-    workspaceStrategy: { type: "root" },
-    ...(input.group === undefined ? {} : { group: input.group }),
-  });
-});
-
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {

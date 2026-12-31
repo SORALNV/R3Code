@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
+import { CommandId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -9,28 +12,27 @@ import { MessageSquareTextIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
-import { newThreadId } from "~/lib/utils";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { newThreadId, randomUUID } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { useScratchProject } from "~/hooks/useScratchProject";
-import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { R3CODE_SETTINGS_THREAD_GROUP_ID, R3CODE_SETTINGS_THREAD_TITLE } from "./settingsThread";
+import {
+  isR3CodeSettingsThread,
+  R3CODE_SETTINGS_THREAD_GROUP_ID,
+  R3CODE_SETTINGS_THREAD_TITLE,
+} from "./settingsThread";
 
-function findSettingsThread(
-  shells: ReadonlyArray<ReturnType<typeof useQuietThreadShells>[number]>,
-) {
-  return shells.find(
-    (shell) =>
-      shell.group?.id === R3CODE_SETTINGS_THREAD_GROUP_ID ||
-      shell.title.trim() === R3CODE_SETTINGS_THREAD_TITLE,
-  );
-}
+const launchSettingsChat = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "r3code:launch-settings-chat",
+  tag: ORCHESTRATION_V2_WS_METHODS.launchThread,
+});
 
 export function SettingsChatLauncher({ thread }: { thread: ScopedThreadRef | null }) {
   const gt = useGT();
@@ -41,10 +43,14 @@ export function SettingsChatLauncher({ thread }: { thread: ScopedThreadRef | nul
   const projects = useProjects();
   const configs = useAtomValue(environmentServerConfigsAtom);
   const { openScratchProject } = useScratchProject();
-  const launch = useAtomCommand(threadEnvironment.launch, { reportFailure: true });
+  const launch = useAtomCommand(launchSettingsChat, { reportFailure: true });
   const [pending, setPending] = useState(false);
 
-  const existing = findSettingsThread(shells);
+  const environmentId =
+    thread?.environmentId ?? primaryEnvironmentId ?? environments[0]?.environmentId;
+  const existing = shells.find(
+    (shell) => shell.environmentId === environmentId && isR3CodeSettingsThread(shell),
+  );
 
   const open = async () => {
     if (pending) return;
@@ -57,8 +63,6 @@ export function SettingsChatLauncher({ thread }: { thread: ScopedThreadRef | nul
     }
     setPending(true);
     try {
-      const environmentId =
-        thread?.environmentId ?? primaryEnvironmentId ?? environments[0]?.environmentId;
       if (!environmentId) return;
 
       const project =
@@ -96,6 +100,10 @@ export function SettingsChatLauncher({ thread }: { thread: ScopedThreadRef | nul
       const result = await launch({
         environmentId,
         input: {
+          commandId: CommandId.make(randomUUID()),
+          creationSource: "web",
+          generateTitle: false,
+          workspaceStrategy: { type: "root" },
           threadId,
           projectId: project.id,
           title: R3CODE_SETTINGS_THREAD_TITLE,
