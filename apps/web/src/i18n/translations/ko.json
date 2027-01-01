@@ -8903,7 +8903,6 @@
   "800ecc2a020e69ad": "R3Code는 T3 Code 기반의 비공식 클라이언트입니다.",
   "c8da952a1d13590c": "Sidebar view",
   "83e8445f25fa0a8d": "Inbox",
-  "f12313ad6f24753a": "Projects",
   "01c1cbf6bbb8ec90": "Studio 액세스 로그",
   "259a7b8ec68cc5df": "R3Code는 사용량 분석, 자동 오류 보고서 또는 연결 추적을 보내지 않습니다. 로컬 통계는 계속 사용할 수 있습니다.",
   "cc3ba9e67fbfaf2b": ["브라우저에서 코드", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, "을(를) 입력하세요."],
@@ -12736,5 +12735,7 @@
   "1c8321737d42c6be": "도구 이름과 가장 느린 호출은 불러온 기록만 대상으로 합니다.",
   "30159479c8e03c18": "작업 시간",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
-  "78a4ac5b093d30fb": "Classic"
+  "78a4ac5b093d30fb": "Classic",
+  "fa72f35325c081a9": "Sidebar format",
+  "2148c16847fb783d": "How the sidebar lists active threads: the classic layout, or inbox sections that lead with what needs you."
 }

@@ -2,7 +2,6 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 
 const Sections = Schema.Array(Schema.String);
@@ -21,41 +20,31 @@ export function useCollapsedSections() {
 }
 
 export function useInboxView() {
-  return useLocalStorage("r3code.sidebar.inboxView", false, Schema.Boolean);
+  // The inbox sections shipped as the sidebar default from v0.2.20 to v0.2.23,
+  // so an update keeps that format unless the user picks Classic in settings.
+  return useLocalStorage("r3code.sidebar.inboxView", true, Schema.Boolean);
 }
 
-/** Switches between the classic list, the inbox, and the project folders. */
-export function InboxProjectsSwitch() {
+/** The Labs settings picker for the thread-list format; the folders keep their own setting. */
+export function SidebarFormatSwitch() {
   const gt = useGT();
-  const byProject = useClientSettings((settings) => settings.boringSidebarEnabled);
   const [inboxView, setInboxView] = useInboxView();
   return (
     <div
       role="group"
       aria-label={gt`Sidebar view`}
-      className="mt-1.5 grid grid-cols-3 rounded-md bg-foreground/6 p-0.5 text-xs"
+      className="grid grid-cols-2 rounded-md bg-foreground/6 p-0.5 text-xs"
     >
       {[
         {
           label: gt({ context: "sidebar view" })`Classic`,
-          pressed: !byProject && !inboxView,
-          onClick: () => {
-            void updateClientSettings({ boringSidebarEnabled: false });
-            setInboxView(false);
-          },
+          pressed: !inboxView,
+          onClick: () => setInboxView(false),
         },
         {
           label: gt({ context: "sidebar view" })`Inbox`,
-          pressed: !byProject && inboxView,
-          onClick: () => {
-            void updateClientSettings({ boringSidebarEnabled: false });
-            setInboxView(true);
-          },
-        },
-        {
-          label: gt({ context: "sidebar view" })`Projects`,
-          pressed: byProject,
-          onClick: () => void updateClientSettings({ boringSidebarEnabled: true }),
+          pressed: inboxView,
+          onClick: () => setInboxView(true),
         },
       ].map(({ label, pressed, onClick }) => (
         <button

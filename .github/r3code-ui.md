@@ -15,7 +15,7 @@ stable. The T3 engine is never modified.
 | Sidebar keeps the analysis and settings chat launchers              | `apps/web/src/components/Sidebar.tsx`                           | `<AnalyticsLauncher thread={routeThreadRef} />` |
 | Bar chart legend keeps a fixed slot per part                        | `apps/web/src/components/harness/ContextView.tsx`               | `legendSlotNames`                               |
 | Sidebar groups active threads into inbox sections                   | `apps/web/src/components/Sidebar.tsx`                           | `useInboxSections`                              |
-| Classic / Inbox / Projects segment switch above the thread list     | `apps/web/src/components/Sidebar.tsx`                           | `<InboxProjectsSwitch />`                       |
+| Sidebar format (classic or inbox) picked in Labs settings           | `apps/web/src/components/settings/LabsSettingsPanel.tsx`        | `<SidebarFormatSwitch />`                       |
 | One-line inbox thread rows with a fixed right column                | `apps/web/src/components/sidebar/SidebarThreadRow.tsx`          | `variant === "inbox"`                           |
 | Hover actions reserve their width so the row title never shifts     | `apps/web/src/components/sidebar/SidebarThreadRow.tsx`          | `RowActionButton`                               |
 | Archive-all button on the Settled shelf                             | `apps/web/src/components/Sidebar.tsx`                           | `<ArchiveCompleted threads={settledThreads} />` |

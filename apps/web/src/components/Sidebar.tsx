@@ -260,12 +260,7 @@ import {
   type SidebarRouteReveal,
   useActiveRowReveal,
 } from "./sidebar/routeReveal";
-import {
-  InboxProjectsSwitch,
-  InboxSectionTitle,
-  useCollapsedSections,
-  useInboxView,
-} from "./r3code/InboxDisplay";
+import { InboxSectionTitle, useCollapsedSections, useInboxView } from "./r3code/InboxDisplay";
 import {
   awaitsResponse,
   groupInboxSections,
@@ -643,7 +638,8 @@ function useSidebarThreads(input: {
   );
   const [workingShelfExpanded, setWorkingShelfExpanded] = useLocalStorage(
     WORKING_SHELF_EXPANDED_KEY,
-    false,
+    // The working shelf shipped expanded from v0.2.20 on, so updates keep that.
+    true,
     Schema.Boolean,
   );
   const [inboxView] = useInboxView();
@@ -4011,7 +4007,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </SharedTooltipTrigger>
               </div>
             ) : null}
-            {projects.length > 0 && !isSearchingThreads ? <InboxProjectsSwitch /> : null}
           </SidebarGroup>
         }
       >

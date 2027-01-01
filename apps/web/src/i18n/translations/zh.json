@@ -8700,7 +8700,6 @@
   "800ecc2a020e69ad": "R3Code 是基于 T3 Code 的非官方客户端。",
   "c8da952a1d13590c": "Sidebar view",
   "83e8445f25fa0a8d": "Inbox",
-  "f12313ad6f24753a": "Projects",
   "01c1cbf6bbb8ec90": "Studio 访问日志",
   "259a7b8ec68cc5df": "R3Code 不会发送用量分析、自动错误报告或连接追踪。本地统计仍可使用。",
   "cc3ba9e67fbfaf2b": ["在浏览器中输入代码", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "。"],
@@ -12523,5 +12522,7 @@
   "1c8321737d42c6be": "工具名称和最慢调用仅涵盖已加载的历史记录。",
   "30159479c8e03c18": "工作时间",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
-  "78a4ac5b093d30fb": "Classic"
+  "78a4ac5b093d30fb": "Classic",
+  "fa72f35325c081a9": "Sidebar format",
+  "2148c16847fb783d": "How the sidebar lists active threads: the classic layout, or inbox sections that lead with what needs you."
 }

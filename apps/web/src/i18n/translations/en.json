@@ -9133,7 +9133,6 @@
   "800ecc2a020e69ad": "R3Code is an unofficial client based on T3 Code.",
   "c8da952a1d13590c": "Sidebar view",
   "83e8445f25fa0a8d": "Inbox",
-  "f12313ad6f24753a": "Projects",
   "01c1cbf6bbb8ec90": "Studio access log",
   "259a7b8ec68cc5df": "R3Code does not send usage analytics, automatic error reports or connection traces. Local statistics stay available.",
   "cc3ba9e67fbfaf2b": ["Enter code", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "in your browser."],
@@ -12966,5 +12965,7 @@
   "1c8321737d42c6be": "Tool names and slowest calls cover loaded history only.",
   "30159479c8e03c18": "Working time",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
-  "78a4ac5b093d30fb": "Classic"
+  "78a4ac5b093d30fb": "Classic",
+  "fa72f35325c081a9": "Sidebar format",
+  "2148c16847fb783d": "How the sidebar lists active threads: the classic layout, or inbox sections that lead with what needs you."
 }
