@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { SpeedChart } from "./SpeedChart";
 import type { SourceInfo } from "./sources";
+import { HarnessTabs, type HarnessView } from "./TrajectoryView";
 import type { TurnPoint } from "./turnStats";
 import { sumUsage } from "./usage";
 
@@ -53,4 +55,40 @@ it("keeps the last speed point when the turn list shrinks under the pointer", as
   );
   await expect.element(page.getByText("Turn 2").first()).toBeVisible();
   await expect.element(page.getByText("Trend 20 tok/s", { exact: true })).toBeVisible();
+});
+
+it("opens on the latest 50 turns and returns to them when the tab is reopened", async () => {
+  const turns = Array.from({ length: 60 }, (_, index) => turn(index + 1, 10 + index));
+  const open = () => {};
+  function Panel() {
+    const [view, setView] = useState<HarnessView>("stats");
+    return (
+      <div className="flex h-96 w-128 flex-col">
+        <HarnessTabs view={view} onChange={setView} />
+        {view === "stats" && <SpeedChart turns={turns} kind="total" info={info} open={open} />}
+      </div>
+    );
+  }
+  await using screen = await render(<Panel />, { router: false });
+  await expect.element(page.getByText("Turn 60").first()).toBeVisible();
+  await expect.element(page.getByText("Turn 11", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("Turn 10", { exact: true })).not.toBeInTheDocument();
+  const chart = screen.getByRole("img", { name: "Speed over time" });
+  const track = chart.element().parentElement!;
+  const viewport = track.parentElement!;
+  const initialWidth = track.getBoundingClientRect().width;
+  await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(track.getBoundingClientRect().width).toBeGreaterThan(initialWidth);
+  viewport.scrollLeft = 0;
+  await userEvent.click(screen.getByRole("button", { name: "Chat" }));
+  await expect
+    .element(screen.getByRole("img", { name: "Speed over time" }))
+    .not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Stats" }));
+  await expect.element(screen.getByRole("img", { name: "Speed over time" })).toBeVisible();
+  const reopened = screen.getByRole("img", { name: "Speed over time" }).element();
+  expect(reopened.parentElement!.getBoundingClientRect().width).toBeCloseTo(initialWidth, 0);
+  await expect.element(page.getByText("Turn 60").first()).toBeVisible();
+  await expect.element(page.getByText("Turn 11", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("Turn 10", { exact: true })).not.toBeInTheDocument();
 });

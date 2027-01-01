@@ -262,6 +262,79 @@ it("fills a gap and loads older history automatically, stopping for a manual ret
   expect(load).toHaveBeenCalledTimes(3);
 });
 
+it("shows only the latest 50 turns in the Context graphs and reopens at the latest", async () => {
+  const fixture = makeStreamingTimelineFixture("Streaming");
+  const thread = { threadId: fixture.threadId, environmentId: EnvironmentId.make("test") };
+  const runs = Array.from({ length: 60 }, (_, i) => ({
+    ...fixture.base("run-" + i, fixture.runId, i),
+    completedAt: fixture.base("end", fixture.runId, i + 1).completedAt,
+    providerInstanceId: "codex",
+    modelSelection: { model: "test" },
+  }));
+  const providerTurns = runs.map((run, i) => ({
+    ...run,
+    id: "turn-" + i,
+    providerThreadId: "provider",
+    model: "test",
+    tokenUsage: { usedTokens: 1000 + i * 100, maxTokens: 2000 },
+    turnTokenUsage: { inputTokens: 1000 + i * 10, cachedInputTokens: 500, outputTokens: 100 },
+  }));
+  const template = fixture.visibleTurnItems.find((row) => row.item.type === "user_message")!;
+  const rows = runs.map((run, i) => ({
+    ...template,
+    item: {
+      ...template.item,
+      id: "item-" + i,
+      runId: run.id,
+      providerTurnId: providerTurns[i]!.id,
+    },
+  }));
+  using _outline = vi
+    .spyOn(environmentThreadDetails, "threadOutlineAtom")
+    .mockReturnValue(
+      Atom.make({ projection: { runs, providerTurns, subagents: [], attempts: [] } }) as never,
+    );
+  using _timeline = vi
+    .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+    .mockReturnValue(Atom.make(rows) as never);
+  function Panel() {
+    const [view, setView] = useState<HarnessView>("context");
+    return (
+      <div className="flex h-96 w-64 flex-col">
+        <HarnessTabs view={view} onChange={setView} />
+        {view === "context" && (
+          <ContextView thread={thread} bottom={0} context={null} openEvent={() => {}} />
+        )}
+      </div>
+    );
+  }
+  await using screen = await render(<Panel />, { router: false });
+  const first = screen.getByRole("button", { name: /^Turn 11 ·/ });
+  await expect.element(first).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /^Turn 60 ·/ })).toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /^Turn 10 ·/ })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Turn 11", { exact: true })).toBeInTheDocument();
+  await expect.element(screen.getByText("Turn 10", { exact: true })).not.toBeInTheDocument();
+  const scroller = first.element().parentElement!.parentElement!.parentElement!;
+  expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+  await vi.waitFor(() => expect(scroller.scrollLeft).toBeGreaterThan(0));
+  scroller.scrollLeft = 0;
+  await userEvent.click(screen.getByRole("button", { name: "Chat" }));
+  await expect.element(screen.getByRole("button", { name: /^Turn 11 ·/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Context" }));
+  const reopened = screen.getByRole("button", { name: /^Turn 11 ·/ });
+  await expect.element(reopened).toBeVisible();
+  const reopenedScroller = reopened.element().parentElement!.parentElement!.parentElement!;
+  await vi.waitFor(() =>
+    expect(reopenedScroller.scrollLeft).toBeCloseTo(
+      reopenedScroller.scrollWidth - reopenedScroller.clientWidth,
+      0,
+    ),
+  );
+  await expect.element(screen.getByText("Turn 11", { exact: true })).toBeInTheDocument();
+  await expect.element(screen.getByText("Turn 10", { exact: true })).not.toBeInTheDocument();
+});
+
 it.each([
   { name: "Context", View: ContextView },
   { name: "Stats", View: Stats },

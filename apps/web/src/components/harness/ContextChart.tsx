@@ -7,7 +7,7 @@ import { monotonePath, nearestIndex } from "./speedCurve";
 import { sourceSegments, type Source } from "./sourceModel";
 import { SourceKey, SourceName, SourcePins, type SourceInfo } from "./sources";
 import { missingValue } from "./trajectory";
-import { tickLabels, useZoom, ZoomButtons } from "./zoom";
+import { DEFAULT_TURN_WINDOW, tickLabels, useZoom, ZoomButtons } from "./zoom";
 
 const CONTEXT_CHART_MAX = 1_000_000;
 
@@ -188,7 +188,7 @@ export function ContextChart({
   const patternId = useId();
   const [hovered, setHovered] = useState<string | null>(null);
   const { view, track, zoomBy, showAll } = useZoom({ count: 1, step: 0, startAtEnd: true });
-  const chart = buildContextChart(points);
+  const chart = buildContextChart(points.slice(-DEFAULT_TURN_WINDOW));
   if (!chart) return null;
   const hoveredIndex =
     hovered === null ? -1 : chart.points.findIndex((point) => point.key === hovered);

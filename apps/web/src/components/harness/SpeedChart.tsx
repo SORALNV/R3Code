@@ -15,7 +15,7 @@ import {
 } from "./speedCurve";
 import type { TurnPoint } from "./turnStats";
 import { sumUsage } from "./usage";
-import { tickLabels, useZoom, ZoomButtons } from "./zoom";
+import { DEFAULT_TURN_WINDOW, tickLabels, useZoom, ZoomButtons } from "./zoom";
 
 // The plot is drawn in these units and stretched to fit, so it needs no measuring.
 const WIDTH = 1000;
@@ -98,7 +98,7 @@ export function SpeedChart({
   const [hovered, setHovered] = useState<string | null>(null);
 
   const { view, track, zoomBy, showAll } = useZoom({ count: 1, step: 0, startAtEnd: true });
-  const chart = buildChart(turns, kind);
+  const chart = buildChart(turns.slice(-DEFAULT_TURN_WINDOW), kind);
 
   if (!chart) return null;
   // A live update can drop the turn under the pointer; fall back to the last point.

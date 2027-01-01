@@ -17,7 +17,15 @@ import { SourceKey, SourceName, SourcePins, useSourceInfo, type SourceInfo } fro
 import { HistoryButton } from "./TrajectoryView";
 import { missingValue } from "./trajectory";
 import { callSummary } from "./turnStats";
-import { COLUMN_GAP, columnSize, columnTrack, useZoom, ZoomBar, ZoomButtons } from "./zoom";
+import {
+  COLUMN_GAP,
+  columnSize,
+  columnTrack,
+  DEFAULT_TURN_WINDOW,
+  useZoom,
+  ZoomBar,
+  ZoomButtons,
+} from "./zoom";
 
 const PART_COLOR = {
   system: "bg-muted-foreground/75",
@@ -611,6 +619,7 @@ export function ContextView({
       ],
     };
   });
+  const recentInputs = turnInputs.slice(-DEFAULT_TURN_WINDOW);
   const [selected, setSelected] = useState<string | null>(null);
   const selection = points.find((p) => p.key === selected);
   const open = (key: string) => {
@@ -824,7 +833,7 @@ export function ContextView({
         {turnInputs.length > 0 && (
           <Section title={gt`Input sent and cache, by turn`}>
             <Columns
-              columns={turnInputs.map(({ entry, label, total, segments, hit }) => ({
+              columns={recentInputs.map(({ entry, label, total, segments, hit }) => ({
                 key: entry.key,
                 source: data.sources.get(entry.key) ?? null,
                 label: entry.turn === null ? "" : String(entry.turn),
@@ -839,7 +848,7 @@ export function ContextView({
                   " tok" +
                   (hit ? " · " + gt`Cache hit` + " " + hit : ""),
               }))}
-              max={Math.max(1, ...turnInputs.map((turn) => turn.total))}
+              max={Math.max(1, ...recentInputs.map((turn) => turn.total))}
               info={info}
               onOpen={open}
             />

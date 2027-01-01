@@ -34,3 +34,8 @@ stable. The T3 engine is never modified.
 | Streamed replies fade in character by character, on by default     | `apps/web/src/components/r3code/smoothTextSettings.ts`          | `r3code:smooth-text:enabled`                    |
 | Subchats nest under their parent from server lineage               | `apps/web/src/components/r3code/useSidebarSubchats.ts`          | `deriveSubchatParents`                          |
 | R3 Graphite selectable theme with the J3 palette                   | `apps/web/src/components/r3code/graphiteTheme.ts`               | `r3-graphite`                                   |
+| R3 Glass theme with shell vibrancy and a solid fallback            | `apps/web/src/components/r3code/glassTheme.ts`                  | `r3-glass`                                      |
+| Charts open on the last 50 turns, never an old position            | `apps/web/src/components/harness/zoom.tsx`                      | `DEFAULT_TURN_WINDOW`                           |
+| Usage rows show full-width bars with a pace baseline               | `apps/web/src/components/chat/ThreadDetailsUsage.tsx`           | `UsageBar`                                      |
+| Boot splash matches the saved R3 theme                             | `apps/web/index.html`                                           | `r3-glass`                                      |
+| Graphite retunes the chart series colors                           | `apps/web/src/components/r3code/graphiteTheme.css`              | `--color-chart-model`                           |

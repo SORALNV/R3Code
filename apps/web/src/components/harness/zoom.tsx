@@ -8,6 +8,9 @@ import { Button } from "../ui/button";
 const ZOOM_STEP = 1.5;
 const MAX_ZOOM = 8;
 
+/** Turns shown by default in the Context and Stats charts. */
+export const DEFAULT_TURN_WINDOW = 50;
+
 /**
  * Horizontal zoom by buttons, trackpad pinch, or Command/Control + scroll. It only sets `--zoom`
  * on `track`, so a long chart is never re-rendered while pinching.
