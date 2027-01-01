@@ -43,14 +43,12 @@ import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPoli
 import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
 import { useNotificationMode } from "./useNotificationMode";
-import { SidebarFormatSwitch } from "../r3code/InboxDisplay";
 
 export function LabsSettingsPanel() {
   const gt = useGT();
   return (
     <SettingsPageContainer banner={<LabsNotice />}>
       <SettingsSection id="beta" title={gt`Beta`}>
-        <SidebarFormatRow />
         <BoringSidebarRow />
         <ThreadGroupsRow />
         <ThreadGroupTintRow />
@@ -95,17 +93,6 @@ function LabsNotice() {
         </Button>
       </AlertAction>
     </Alert>
-  );
-}
-
-function SidebarFormatRow() {
-  const gt = useGT();
-  return (
-    <SettingsRow
-      title={gt`Sidebar format`}
-      description={gt`How the sidebar lists active threads: the classic layout, or inbox sections that lead with what needs you.`}
-      control={<SidebarFormatSwitch />}
-    />
   );
 }
 
