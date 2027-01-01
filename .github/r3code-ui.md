@@ -15,10 +15,9 @@ stable. The T3 engine is never modified.
 | Sidebar keeps the analysis and settings chat launchers             | `apps/web/src/components/Sidebar.tsx`                           | `<AnalyticsLauncher thread={routeThreadRef} />` |
 | Bar chart legend keeps a fixed slot per part                       | `apps/web/src/components/harness/ContextView.tsx`               | `legendSlotNames`                               |
 | Sidebar groups active threads into inbox sections                  | `apps/web/src/components/Sidebar.tsx`                           | `useInboxSections`                              |
-| Inbox / Projects segment switch above the thread list              | `apps/web/src/components/Sidebar.tsx`                           | `<InboxProjectsSwitch />`                       |
+| Classic / Inbox / Projects segment switch above the thread list    | `apps/web/src/components/Sidebar.tsx`                           | `<InboxProjectsSwitch />`                       |
 | One-line inbox thread rows with a fixed right column               | `apps/web/src/components/sidebar/SidebarThreadRow.tsx`          | `variant === "inbox"`                           |
 | Hover actions reserve their width so the row title never shifts    | `apps/web/src/components/sidebar/SidebarThreadRow.tsx`          | `RowActionButton`                               |
-| Machine cloud colors and names for other machines' threads         | `apps/web/src/components/r3code/inboxDisplay.logic.ts`          | `MACHINE_CLOUD_COLORS`                          |
 | Archive-all button on the Settled shelf                            | `apps/web/src/components/Sidebar.tsx`                           | `<ArchiveCompleted threads={settledThreads} />` |
 | Subchat branch rails under a parent thread                         | `apps/web/src/components/sidebar/subchatTree.ts`                | `export function arrangeTree`                   |
 | A folded inbox section keeps the open thread's row visible         | `apps/web/src/components/Sidebar.tsx`                           | `collapsedKeys`                                 |
@@ -39,3 +38,4 @@ stable. The T3 engine is never modified.
 | Usage rows show full-width bars with a pace baseline               | `apps/web/src/components/chat/ThreadDetailsUsage.tsx`           | `UsageBar`                                      |
 | Boot splash matches the saved R3 theme                             | `apps/web/index.html`                                           | `r3-glass`                                      |
 | Graphite retunes the chart series colors                           | `apps/web/src/components/r3code/graphiteTheme.css`              | `--color-chart-model`                           |
+| Server self-update stays blocked in this client                    | `apps/web/src/versionSkew.ts`                                   | `isServerSelfUpdateBlocked`                     |

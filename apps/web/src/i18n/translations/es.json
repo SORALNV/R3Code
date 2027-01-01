@@ -9220,12 +9220,6 @@
   "91a9a8007551810f": "Smooth text",
   "58e7457d6c64ab54": [["count", "plural", { "one": "Archive the settled thread?\nIt stays available in Settings > Archive.", "other": ["Archive ", ["count"], " settled threads?\nThey stay available in Settings > Archive."] }]],
   "e366d078af5feee2": [["count", "plural", { "one": [["count"], " thread could not be archived"], "other": [["count"], " threads could not be archived"] }]],
-  "bafa61aa4a1ae84c": "Pink",
-  "1ffca963a91d8502": "Sky blue",
-  "55fc0823561f8fcc": "Peach",
-  "be33d300bf44d792": "Lilac",
-  "b5e4d988caa0a936": "Turquoise",
-  "05b37f84f4d90203": "Gray",
   "6c0cbb43e05b3a05": "Needs you",
   "05898f3af596d5b5": "Done",
   "4650e62a38e33f2d": "Already read",
@@ -9671,9 +9665,6 @@
   "c8da952a1d13590c": "Sidebar view",
   "83e8445f25fa0a8d": "Inbox",
   "f12313ad6f24753a": "Projects",
-  "9db5a68700a43b6c": "Machine clouds",
-  "0496a48d178f8576": "Machine names",
-  "61568290850c0bf6": "Cloud color",
   "01c1cbf6bbb8ec90": "Registro de acceso de Studio",
   "259a7b8ec68cc5df": "R3Code no envía análisis de uso, informes automáticos de errores ni trazas de conexión. Las estadísticas locales siguen disponibles.",
   "cc3ba9e67fbfaf2b": ["Introduce el código", " ", { "t": "code", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "en tu navegador."],
@@ -13507,5 +13498,7 @@
   "a5a14ed1b731e57a": "Carga más historial para ver qué lo ocupa.",
   "204ba72b81175d07": "El texto suma más de lo que informa el harness, así que se muestra reducido. Probablemente se descartaron resultados antiguos de herramientas.",
   "1c8321737d42c6be": "Los nombres de herramientas y las llamadas más lentas solo abarcan el historial cargado.",
-  "30159479c8e03c18": "Tiempo de trabajo"
+  "30159479c8e03c18": "Tiempo de trabajo",
+  "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
+  "78a4ac5b093d30fb": "Classic"
 }

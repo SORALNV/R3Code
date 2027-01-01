@@ -1,27 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  awaitsResponse,
-  groupInboxSections,
-  MACHINE_CLOUD_COLORS,
-  machineColors,
-  type SectionInbox,
-} from "./inboxDisplay.logic";
-
-describe("machineColors", () => {
-  it("gives each machine a different color regardless of the order received", () => {
-    const colors = machineColors(["b", "a"], {});
-    expect(colors.get("a")).not.toBe(colors.get("b"));
-    expect(machineColors(["a", "b"], {}).get("a")).toBe(colors.get("a"));
-  });
-
-  it("keeps the chosen color and does not give it to another machine", () => {
-    const chosenColor = MACHINE_CLOUD_COLORS[0].value;
-    const colors = machineColors(["a", "b"], { b: chosenColor });
-    expect(colors.get("b")).toBe(chosenColor);
-    expect(colors.get("a")).not.toBe(chosenColor);
-  });
-});
+import { awaitsResponse, groupInboxSections, type SectionInbox } from "./inboxDisplay.logic";
 
 describe("awaitsResponse", () => {
   const calm = { hasPendingApprovals: false, hasPendingUserInput: false };

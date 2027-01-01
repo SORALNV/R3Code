@@ -1,29 +1,5 @@
 import { type Msg, msg } from "gt-react";
 
-// Soft enough not to read as a status: no green, amber, or indigo.
-export const MACHINE_CLOUD_COLORS = [
-  { name: msg("Pink"), value: "#e58ca3" },
-  { name: msg("Sky blue"), value: "#86bce0" },
-  { name: msg("Peach"), value: "#e0a88a" },
-  { name: msg("Lilac"), value: "#c0a6dc" },
-  { name: msg("Turquoise"), value: "#76bdb8" },
-  { name: msg("Gray"), value: "#c9c5bf" },
-] as const;
-
-/** Chosen color, otherwise the first free one in the palette, in a stable order. */
-export function machineColors(
-  ids: ReadonlyArray<string>,
-  chosen: Readonly<Record<string, string>>,
-): ReadonlyMap<string, string> {
-  const taken = new Set(ids.flatMap((id) => chosen[id] ?? []));
-  const free = MACHINE_CLOUD_COLORS.map((color) => color.value).filter((c) => !taken.has(c));
-  const palette = free.length > 0 ? free : MACHINE_CLOUD_COLORS.map((color) => color.value);
-  let rank = 0;
-  return new Map(
-    [...ids].sort().map((id) => [id, chosen[id] ?? palette[rank++ % palette.length]!]),
-  );
-}
-
 export function awaitsResponse(thread: {
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;

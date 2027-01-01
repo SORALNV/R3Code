@@ -89,7 +89,6 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
-import { usePrimaryEnvironmentId } from "../../state/environments";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
@@ -102,8 +101,6 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { machineColors } from "../r3code/inboxDisplay.logic";
-import { CloudFilledIcon } from "./CloudFilledIcon";
 import type { Branch } from "./subchatTree";
 import {
   AlarmClockFilledIcon,
@@ -222,14 +219,7 @@ export function RelativeTimeLabel(props: { timestamp: string | null }) {
 }
 
 /** Fixed columns; the ones left of the first icon are dropped, which gives the title their room. */
-function FixedCells({
-  cells,
-  machineNameColumn,
-}: {
-  cells: ReadonlyArray<ReactNode>;
-  /** The last column holds machine names. */
-  machineNameColumn: boolean;
-}) {
+function FixedCells({ cells }: { cells: ReadonlyArray<ReactNode> }) {
   const firstIndex = cells.findIndex((cell) => cell !== null);
   if (firstIndex === -1) return null;
   return (
@@ -238,12 +228,7 @@ function FixedCells({
         <span
           // oxlint-disable-next-line react/no-array-index-key -- a column is its position
           key={firstIndex + index}
-          className={cn(
-            "flex h-6 items-center justify-center *:h-full *:w-full",
-            machineNameColumn && firstIndex + index === cells.length - 1
-              ? "w-9 ps-1"
-              : "w-5 *:justify-center",
-          )}
+          className="flex h-6 w-5 items-center justify-center *:h-full *:w-full *:justify-center"
         >
           {cell}
         </span>
@@ -999,12 +984,6 @@ type SidebarThreadRowProps = {
   // "outline" is a row under a thread group.
   // "inbox" is a one-line row with its project icon and its status as an icon.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline" | "inbox";
-  /** Ids of the other machines; they assign the machine colors. */
-  otherMachineIds?: ReadonlyArray<string> | undefined;
-  chosenMachineColors?: Readonly<Record<string, string>> | undefined;
-  machineNameVisible?: boolean | undefined;
-  /** Set once another machine is connected; rows then show which one they run on. */
-  machineKind?: EnvironmentMachineKind | undefined;
   branch?: Branch | undefined;
   toggleBranch?: (key: string) => void;
   /** Outline rows: the last row ends the group's connector line. */
@@ -1530,15 +1509,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
-  // Threads that run on another machine (the VPS) get a cloud before the time.
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const isLocal = thread.environmentId === primaryEnvironmentId;
-  const remoteLabel = isLocal ? null : props.environmentLabel;
-  const machineColor = props.machineKind
-    ? machineColors(props.otherMachineIds ?? [], props.chosenMachineColors ?? {}).get(
-        thread.environmentId,
-      )
-    : undefined;
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1793,47 +1763,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         : gt`Detached HEAD`
       : null);
   const branchName = branchLabel ? <MiddleTruncate value={branchLabel} showTitle={false} /> : null;
-  // Every row names its machine once there are several, so the column has no holes.
-  const machineLabel = isLocal ? gt`This machine` : remoteLabel;
-  const machineIcon =
-    props.machineKind && machineLabel ? (
-      <SharedTooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={machineLabel}
-            className={cn(
-              "inline-flex size-4 shrink-0 items-center justify-center",
-              !remoteLabel && "text-secondary-label/70",
-            )}
-            style={remoteLabel ? { color: machineColor } : undefined}
-          />
-        }
-        side="top"
-        label={machineLabel}
-      >
-        {remoteLabel ? (
-          <CloudFilledIcon aria-hidden className="size-3.5 shrink-0" />
-        ) : (
-          <EnvironmentMachineIcon
-            aria-hidden
-            kind={props.machineKind}
-            className="size-3.5 shrink-0"
-          />
-        )}
-      </SharedTooltipTrigger>
-    ) : null;
-  // The first word is enough to tell machines apart; the cloud's tooltip has the full name.
-  const machineName = remoteLabel ? (
-    <span
-      aria-hidden
-      className="truncate text-xs leading-6"
-      dir={textDirection(remoteLabel)}
-      style={{ color: machineColor }}
-    >
-      {remoteLabel.split(" ")[0]}
-    </span>
-  ) : null;
   const providerIcon = (
     <SidebarProviderStack
       thread={thread}
@@ -2282,22 +2211,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
-            {machineIcon && !multiline ? (
-              <span
-                className={cn(
-                  "flex",
-                  // In a folder it fills the indent, beside the arrow of a chat that has subchats.
-                  inFolder && !outline && !props.branch?.depth
-                    ? cn(
-                        "absolute inset-y-0 items-center",
-                        props.branch?.hasChildren ? "start-4.5" : "start-2.5",
-                      )
-                    : "-mx-1.5",
-                )}
-              >
-                {machineIcon}
-              </span>
-            ) : null}
             {multiline ? dictationIcon : null}
             {multiline ? draftIndicator : null}
             {title}
@@ -2315,13 +2228,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline ? null : (
               <FixedCells
-                machineNameColumn={props.machineNameVisible === true}
                 cells={[
                   dictationIcon,
                   draftIndicator,
                   shows("issues") ? issueBadge : null,
                   shows("pullRequest") ? prBadge : null,
-                  ...(props.machineNameVisible ? [machineName] : []),
                 ]}
               />
             )}

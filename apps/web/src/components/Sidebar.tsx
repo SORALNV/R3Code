@@ -263,16 +263,13 @@ import {
 import {
   InboxProjectsSwitch,
   InboxSectionTitle,
-  MachineCloudsMenu,
-  useChosenMachineColors,
   useCollapsedSections,
-  useMachineNames,
+  useInboxView,
 } from "./r3code/InboxDisplay";
 import {
   awaitsResponse,
   groupInboxSections,
   INBOX_SECTIONS,
-  machineColors,
   type SectionInbox,
 } from "./r3code/inboxDisplay.logic";
 import { ArchiveCompleted } from "./r3code/ArchiveCompleted";
@@ -646,9 +643,10 @@ function useSidebarThreads(input: {
   );
   const [workingShelfExpanded, setWorkingShelfExpanded] = useLocalStorage(
     WORKING_SHELF_EXPANDED_KEY,
-    true,
+    false,
     Schema.Boolean,
   );
+  const [inboxView] = useInboxView();
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
@@ -681,14 +679,15 @@ function useSidebarThreads(input: {
   const sectionsInbox = useInboxSections(
     partition.activeThreads,
     routeRowThreadKey,
-    folderGroups === null,
+    folderGroups === null && inboxView,
   );
   const activeThreads = sectionsInbox?.flatMap(({ threads }) => threads) ?? partition.activeThreads;
   const [collapsedSections, toggleSection] = useCollapsedSections();
   const sectionByThread = new Map<string, string>(
-    [{ id: "pinned", threads: pinnedThreads }, ...(sectionsInbox ?? [])].flatMap(
-      ({ id, threads }) => threads.map((thread) => [threadShellKey(thread), id] as const),
-    ),
+    (sectionsInbox === null
+      ? []
+      : [{ id: "pinned", threads: pinnedThreads }, ...sectionsInbox]
+    ).flatMap(({ id, threads }) => threads.map((thread) => [threadShellKey(thread), id] as const)),
   );
   // A folded section keeps the open thread's row, like T3's own shelves.
   const collapsedKeys: ReadonlySet<string> = new Set(
@@ -778,6 +777,7 @@ function useSidebarThreads(input: {
   return {
     ...partition,
     activeThreads,
+    inboxView,
     sectionsInbox,
     sectionByThread,
     collapsedSections,
@@ -1583,6 +1583,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
+    inboxView,
     sectionsInbox,
     sectionByThread,
     collapsedSections,
@@ -3902,20 +3903,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  const [chosenMachineColors] = useChosenMachineColors();
-  const [machineNames] = useMachineNames();
-  const otherMachines = [...environmentLabelById]
-    .filter(([id]) => id !== primaryEnvironmentId)
-    .map(([id, name]) => ({ id, name }));
-  const otherMachineIds = otherMachines.map(({ id }) => id);
-  const machineKind =
-    otherMachines.length > 0
-      ? primaryEnvironmentId !== null
-        ? (environmentMachineById.get(primaryEnvironmentId) ?? "laptop")
-        : "laptop"
-      : undefined;
-  const machineColorById = machineColors(otherMachineIds, chosenMachineColors);
-
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
@@ -3973,7 +3960,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <>
                       <SmoothTextSettingsMenu />
                       <VoiceInputSettingsMenu />
-                      <MachineCloudsMenu machines={otherMachines} colors={machineColorById} />
                     </>
                   }
                 />
@@ -4233,7 +4219,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ? "folder-multiline"
                             : "folder"
                           : isCard
-                            ? "inbox"
+                            ? inboxView
+                              ? "inbox"
+                              : "card"
                             : "slim";
                       return (
                         <MemoSortableThreadRow
@@ -4263,10 +4251,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           groupTint={
                             groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                           }
-                          otherMachineIds={otherMachineIds}
-                          chosenMachineColors={chosenMachineColors}
-                          machineNameVisible={machineNames && otherMachines.length > 0}
-                          machineKind={machineKind}
                           layout={rowLayout}
                           section={section}
                           navigationParent={
@@ -4550,7 +4534,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       switch (item.marker) {
                         case "pinned-header":
-                          if (pinnedThreads.length > 0)
+                          if (inboxView && pinnedThreads.length > 0)
                             items.push(
                               <InboxSectionTitle
                                 key="inbox-section-pinned"
@@ -4646,7 +4630,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 expanded: settledShelfExpanded,
                                 onToggle: toggleSettledShelf,
                               }}
-                              action={<ArchiveCompleted threads={settledThreads} />}
+                              action={
+                                inboxView ? (
+                                  <ArchiveCompleted threads={settledThreads} />
+                                ) : undefined
+                              }
                             />,
                           );
                           break;
