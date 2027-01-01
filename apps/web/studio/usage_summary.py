@@ -159,23 +159,122 @@ def _load_rates():
     path = speed.T3 / "usage-model-rates.json"
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-        return doc.get("document") or {}, doc.get("fetchedAt")
+        fetched_at = doc.get("fetchedAt")
+        if fetched_at is None and isinstance(doc.get("fetchedAtMs"), (int, float)):
+            fetched_at = int(doc["fetchedAtMs"])
+        return doc.get("document") or {}, fetched_at
     except (OSError, ValueError, TypeError, AttributeError):
         return {}, None
 
 
-def _lookup_rate(rates, model):
+# LiteLLM keys the studio providers' bare model names against.
+_RATE_PREFIXES = {
+    "mistralVibe": ("mistral/",),
+    "mistral": ("mistral/",),
+    "fireworksNexus": (
+        "fireworks_ai/accounts/fireworks/routers/",
+        "fireworks_ai/accounts/fireworks/models/",
+    ),
+    "fireworks": (
+        "fireworks_ai/accounts/fireworks/routers/",
+        "fireworks_ai/accounts/fireworks/models/",
+    ),
+}
+
+# The Vibe CLI placeholder name when a session lacks its active model.
+_RATE_ALIASES = {"mistral-vibe": "mistral-vibe-cli-latest"}
+
+
+def _usable_rate(rate):
+    return (
+        isinstance(rate, dict)
+        and rate.get("input_cost_per_token") is not None
+        and rate.get("output_cost_per_token") is not None
+    )
+
+
+def _lookup_rate(rates, model, provider=None):
     if not rates or not model:
         return None
-    for candidate in (
+    names = [
         model,
         model.lower(),
         model.replace("p", "."),
         model.removesuffix("-ultrafast"),
-    ):
-        if candidate in rates and isinstance(rates[candidate], dict):
-            return rates[candidate]
+    ]
+    if model in _RATE_ALIASES:
+        names.append(_RATE_ALIASES[model])
+    candidates = []
+    for name in names:
+        candidates.append(name)
+        for prefix in _RATE_PREFIXES.get(provider, ()):
+            candidates.append(prefix + name)
+    for candidate in candidates:
+        rate = rates.get(candidate)
+        if _usable_rate(rate):
+            return rate
     return None
+
+
+def _load_price_overrides():
+    path = speed.T3 / "settings.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}, {}
+    raw_overrides = doc.get("usagePriceOverrides")
+    raw_aliases = doc.get("usageModelAliases")
+    overrides = {}
+    if isinstance(raw_overrides, dict):
+        for model, price in raw_overrides.items():
+            if not isinstance(model, str) or not isinstance(price, dict):
+                continue
+            inp = price.get("inputCostPerMillionTokens")
+            out = price.get("outputCostPerMillionTokens")
+            if not isinstance(inp, (int, float)) or not isinstance(out, (int, float)):
+                continue
+            cache = price.get("cacheReadCostPerMillionTokens", inp)
+            if not isinstance(cache, (int, float)):
+                cache = inp
+            overrides[model] = {
+                "input_cost_per_token": inp / 1_000_000,
+                "output_cost_per_token": out / 1_000_000,
+                "cache_read_input_token_cost": cache / 1_000_000,
+            }
+    aliases = {
+        model: target
+        for model, target in (raw_aliases.items() if isinstance(raw_aliases, dict) else ())
+        if isinstance(model, str) and isinstance(target, str) and target.strip()
+    }
+    return overrides, aliases
+
+
+def _resolve_alias(aliases, model):
+    seen = set()
+    while model in aliases and model not in seen:
+        seen.add(model)
+        model = aliases[model]
+    return model
+
+
+def load_pricing(rates_override=None):
+    if rates_override is not None:
+        return {"rates": rates_override, "fetchedAt": None, "overrides": {}, "aliases": {}}
+    rates, fetched_at = _load_rates()
+    overrides, aliases = _load_price_overrides()
+    return {"rates": rates, "fetchedAt": fetched_at, "overrides": overrides, "aliases": aliases}
+
+
+def rate_for(pricing, provider, model):
+    if not pricing or not model:
+        return None
+    resolved = _resolve_alias(pricing.get("aliases") or {}, model)
+    overrides = pricing.get("overrides") or {}
+    for candidate in (model, resolved):
+        rate = overrides.get(candidate)
+        if _usable_rate(rate):
+            return rate
+    return _lookup_rate(pricing.get("rates") or {}, resolved, provider)
 
 
 def _cost_for_call(rate, uncached_in, cached_in, out_tok):
@@ -226,10 +325,9 @@ def summarize(
     if since_ms is None or until_ms is None:
         since_ms, until_ms = _day_bounds_ms(since_day, until_day, tz)
 
-    if rates_override is not None:
-        rates, fetched_at = rates_override, None
-    else:
-        rates, fetched_at = _load_rates()
+    pricing = load_pricing(rates_override)
+    rates = pricing["rates"]
+    fetched_at = pricing["fetchedAt"]
 
     vibe_dir = pathlib.Path(vibe_root) if vibe_root is not None else speed.VIBE
     dsh_dir = pathlib.Path(dsh_root) if dsh_root is not None else speed.DSH
@@ -290,7 +388,7 @@ def summarize(
         else:
             nexus_sessions.add(session_id)
 
-        priced = _cost_for_call(_lookup_rate(rates, model), uncached_in, cached_in, out_tok)
+        priced = _cost_for_call(rate_for(pricing, provider, model), uncached_in, cached_in, out_tok)
         if priced is None:
             entry["unpriced_records"] += 1
             entry["unpriced_tokens"] += uncached_in + cached_in + out_tok

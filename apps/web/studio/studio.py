@@ -217,10 +217,7 @@ def active(start, end, waits):
 
 
 def totals(db, names):
-    try:
-        rates = json.loads((SOURCE / "usage-model-rates.json").read_text())["document"]
-    except (OSError, ValueError, KeyError):
-        rates = {}
+    pricing = usage_summary.load_pricing()
     waits = collections.defaultdict(list)
     for turn, a, b in db.execute(
         f"""select provider_turn_id,
@@ -245,7 +242,7 @@ def totals(db, names):
         if u.get("localCommand"):
             continue
         model = data.get("model") or model
-        cost = price(u, rates.get(model, {}))
+        cost = price(u, usage_summary.rate_for(pricing, provider, model) or {})
         elapsed = active(start, end, waits[turn])
         for row in (groups[(provider, model)], threads[tid]):
             row["turns"] += 1
