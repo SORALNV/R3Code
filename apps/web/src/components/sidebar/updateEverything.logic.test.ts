@@ -1,7 +1,20 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const blocked = vi.hoisted(() => ({ value: false }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- keep upstream update-collection coverage while R3Code permanently blocks server self-update.
+vi.mock("~/versionSkew", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/versionSkew")>();
+  return {
+    ...actual,
+    isServerSelfUpdateBlocked: () => blocked.value,
+    resolveServerSelfUpdateCapability: (
+      config: Parameters<typeof actual.resolveServerSelfUpdateCapability>[0],
+    ) => (blocked.value ? null : (config?.environment.capabilities.serverSelfUpdate ?? null)),
+  };
+});
 
 import {
   collectChannelSwitchTargets,
@@ -17,6 +30,10 @@ import {
   type UpdateEverythingMachine,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
+
+beforeEach(() => {
+  blocked.value = false;
+});
 
 function machine(
   id: string,
@@ -94,6 +111,23 @@ describe("resolveFleetTargetVersion", () => {
 });
 
 describe("collectServerUpdateTargets", () => {
+  it("skips every server as needing a manual update when server self-update is blocked", () => {
+    blocked.value = true;
+    const { targets, skipped } = collectServerUpdateTargets(
+      [
+        machine("service", "0.0.40", "boot-service"),
+        machine("desktop", "0.0.40", "desktop-managed"),
+      ],
+      "0.0.50",
+    );
+
+    expect(targets).toEqual([]);
+    expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
+      ["service", "needs a manual update"],
+      ["desktop", "needs a manual update"],
+    ]);
+  });
+
   it("updates remote servers that can move to the target and names every skipped one", () => {
     const { targets, skipped } = collectServerUpdateTargets(
       [
@@ -159,6 +193,24 @@ describe("collectChannelSwitchTargets", () => {
         ...(databaseMigration === undefined ? {} : { databaseMigration }),
       },
     },
+  });
+
+  it("skips every server as needing a manual update when server self-update is blocked", () => {
+    blocked.value = true;
+    const stable = { channel: "latest" as const, version: "0.1.3", databaseMigration: 69 };
+    const { targets, skipped } = collectChannelSwitchTargets(
+      [
+        host(machine("old-service", OLD_NIGHTLY, "boot-service"), 69),
+        host(machine("linux-desktop", OLD_NIGHTLY, "desktop-managed"), 69),
+      ],
+      stable,
+    );
+
+    expect(targets).toEqual([]);
+    expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
+      ["old-service", "needs a manual update"],
+      ["linux-desktop", "needs a manual update"],
+    ]);
   });
 
   it("moves nightly hosts to stable only when stable knows their database", () => {

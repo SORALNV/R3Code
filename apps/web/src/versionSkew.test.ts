@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
 vi.mock("./branding", () => branding);
-import { manualServerUpdateCommand, resolveVersionMismatch } from "./versionSkew";
+import {
+  isServerSelfUpdateBlocked,
+  manualServerUpdateCommand,
+  resolveServerSelfUpdateCapability,
+  resolveVersionMismatch,
+} from "./versionSkew";
 
 const MISMATCH_HINT =
   "Version mismatch. Try syncing the client and server to the same T3 Code version.";
@@ -59,4 +64,22 @@ describe("versionSkew", () => {
       });
     },
   );
+
+  it("blocks server self-update even when the server advertises a capability", () => {
+    expect(isServerSelfUpdateBlocked()).toBe(true);
+    for (const capability of ["boot-service", "desktop-managed"] as const) {
+      expect(
+        resolveServerSelfUpdateCapability({
+          environment: {
+            environmentId: "env-test",
+            label: "Test server",
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "0.1.18",
+            capabilities: { repositoryIdentity: true, serverSelfUpdate: capability },
+          },
+          settings: { continueThreadsAfterServerUpdate: false },
+        } as never),
+      ).toBeNull();
+    }
+  });
 });

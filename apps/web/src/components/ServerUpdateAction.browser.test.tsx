@@ -11,6 +11,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render, type Screen } from "../../test/render";
 
 type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
+const blocked = vi.hoisted(() => ({ value: false }));
+vi.mock("~/versionSkew", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isServerSelfUpdateBlocked: () => blocked.value,
+}));
+
 const testState = vi.hoisted(() => ({
   updateServer: vi.fn(),
   toast: vi.fn(),
@@ -61,6 +67,7 @@ vi.mock(import("./ui/toast"), async (original) => {
 import { resetConfirmDialogForTests } from "~/confirmDialog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
+  OutdatedServerUpdateAction,
   ServerUpdateAction,
   ServerUpdatesAction,
   type ServerUpdateTarget,
@@ -94,6 +101,7 @@ function setSession(session: SessionResult) {
 }
 
 function setup(): Disposable {
+  blocked.value = false;
   testState.updateServer.mockReset();
   testState.toast.mockReset();
   testState.clipboard.mockReset();
@@ -166,6 +174,48 @@ describe("ServerUpdateAction", () => {
       expect(testState.updateServer).toHaveBeenCalledTimes(allowed ? 1 : 0);
     },
   );
+
+  it("blocks server self-update and toasts when the client forbids it", async () => {
+    using _state = setup();
+    blocked.value = true;
+    testState.updateServer.mockResolvedValue(success());
+
+    await using screen = await renderAction();
+    await click(screen, "Update");
+
+    expect(testState.updateServer).not.toHaveBeenCalled();
+    expect(testState.toast).toHaveBeenCalledWith({
+      type: "error",
+      title: "Test server not updated",
+      description: "Server self-update is disabled in R3Code.",
+    });
+  });
+});
+
+describe("OutdatedServerUpdateAction", () => {
+  it("blocks server self-update and toasts when the client forbids it", async () => {
+    using _state = setup();
+    blocked.value = true;
+    testState.updateServer.mockResolvedValue(success());
+
+    await using screen = await renderUpdate(
+      <OutdatedServerUpdateAction
+        environmentId={"env-test" as EnvironmentId}
+        serverLabel="Test server"
+        fromVersion="0.0.30"
+        targetVersion="0.0.31"
+        switchedOn={false}
+      />,
+    );
+    await click(screen, "Update");
+
+    expect(testState.updateServer).not.toHaveBeenCalled();
+    expect(testState.toast).toHaveBeenCalledWith({
+      type: "error",
+      title: "Test server not updated",
+      description: "Server self-update is disabled in R3Code.",
+    });
+  });
 });
 
 describe("ServerUpdatesAction", () => {

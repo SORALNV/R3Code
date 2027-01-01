@@ -89,9 +89,15 @@ export function resolveServerConfigVersionMismatch(
   return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
 }
 
+/** R3Code builds and manages its server outside the app and publishes no server runtime releases, so this client must never drive a server self-update. */
+export function isServerSelfUpdateBlocked(): boolean {
+  return true;
+}
+
 export function resolveServerSelfUpdateCapability(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
 ): ServerSelfUpdateCapability | null {
+  if (isServerSelfUpdateBlocked()) return null;
   return serverConfig?.environment.capabilities.serverSelfUpdate ?? null;
 }
 

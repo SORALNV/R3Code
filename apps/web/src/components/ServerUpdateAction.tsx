@@ -40,7 +40,7 @@ import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
-import { manualServerUpdateCommand } from "~/versionSkew";
+import { isServerSelfUpdateBlocked, manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
@@ -164,6 +164,17 @@ export function useServerUpdate() {
     { quiet = false }: { readonly quiet?: boolean } = {},
   ): Promise<ServerUpdateOutcome> => {
     const { environmentId, serverLabel, selfUpdate, targetVersion } = target;
+    if (isServerSelfUpdateBlocked()) {
+      const message = m(msg("Server self-update is disabled in R3Code."));
+      if (!quiet) {
+        toastManager.add({
+          type: "error",
+          title: m(msg`${{ serverLabel }} not updated`),
+          description: message,
+        });
+      }
+      return { status: "failed", message };
+    }
     const denial = readUpdatesDenial(environmentId, m);
     if (denial !== undefined) {
       if (!quiet) {
@@ -506,6 +517,15 @@ export function OutdatedServerUpdateAction({
   const update = useAtomCommand(updateOutdatedServer, { reportFailure: false });
   const handleUpdate = async () => {
     if (pendingUpdateEnvironmentIds.has(environmentId)) return;
+    if (isServerSelfUpdateBlocked()) {
+      const message = m(msg("Server self-update is disabled in R3Code."));
+      toastManager.add({
+        type: "error",
+        title: m(msg`${{ serverLabel }} not updated`),
+        description: message,
+      });
+      return;
+    }
     pendingUpdateEnvironmentIds.add(environmentId);
     const result = await update({
       environmentId,
