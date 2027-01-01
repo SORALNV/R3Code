@@ -224,7 +224,12 @@ export function Telemetry({
   const speed = usage.latestWriting ?? usage.latestSpeed;
   const percent = context?.usedPercentage;
   return (
-    <div className="flex h-7 items-center gap-3 overflow-x-auto px-1 font-mono text-2xs whitespace-nowrap text-muted-foreground tabular-nums [scrollbar-width:none]">
+    // The timeline scrolls behind this lane, so the bar paints its own opaque
+    // background; the glass theme replaces it with a solid shell color.
+    <div
+      data-slot="composer-telemetry"
+      className="flex h-7 items-center gap-3 overflow-x-auto bg-background px-1 font-mono text-2xs whitespace-nowrap text-muted-foreground tabular-nums [scrollbar-width:none]"
+    >
       <Popover open={contextOpen} onOpenChange={setContextOpen}>
         <PopoverTrigger>
           <span className="flex h-full items-center gap-1.5 hover:text-foreground">

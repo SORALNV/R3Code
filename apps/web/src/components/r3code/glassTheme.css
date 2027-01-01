@@ -107,11 +107,29 @@ html[data-theme-id="r3-glass"]:is(.dark, .dark *) {
     --app-theme-terminal-background: rgba(39, 37, 34, 0.82) !important;
     --app-theme-terminal-selection-background: rgba(68, 80, 94, 0.72) !important;
     --glass-opacity: 94%;
+    /* The liquid part: the composer card, banners, dialogs and popovers frost
+       whatever moves behind them instead of showing it through. */
+    --glass-blur: 24px;
+    --glass-saturation: 1.6;
   }
 
   html[data-theme-id="r3-glass"][data-r3-shell="macos"],
   html[data-theme-id="r3-glass"][data-r3-shell="macos"] body,
   html[data-theme-id="r3-glass"][data-r3-shell="macos"] #root {
     background: transparent !important;
+  }
+
+  /* The header and the sidebar frost the vibrancy behind them, so they read as
+     glass rails instead of flat tinted rectangles. */
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"] [data-chat-header],
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"] .bg-sidebar {
+    -webkit-backdrop-filter: blur(20px) saturate(1.5);
+    backdrop-filter: blur(20px) saturate(1.5);
+  }
+
+  /* The telemetry bar stays solid: timeline text scrolling behind it must
+     never bleed through the vibrancy-tinted canvas. */
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"] [data-slot="composer-telemetry"] {
+    background: rgb(38, 35, 32) !important;
   }
 }
