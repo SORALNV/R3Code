@@ -1,4 +1,5 @@
 import { efficiency } from "./efficiency";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { ContextCall } from "./contextModel";
 import type {
   OrchestrationV2ExecutionNode,
@@ -48,6 +49,28 @@ it("estimates text and preserves missing counters", () => {
 });
 
 const at = (second: number) => DateTime.makeUnsafe(second * 1000);
+it("uses turn usage when a thread-level context snapshot has no token details", () => {
+  const turn = providerTurn({
+    usageStatus: "complete",
+    inputTokens: 610157,
+    cachedInputTokens: 577974,
+    outputTokens: 7415,
+    reasoningTokens: 3669,
+  });
+  const context = {
+    usedTokens: 573831,
+    maxTokens: 1048576,
+    updatedAt: "2027-01-01T13:35:30.342Z",
+  } as unknown as ContextWindowSnapshot;
+  expect(tokenDetails(context, turn)).toMatchObject({
+    input: 610157,
+    measuredInput: null,
+    cached: 577974,
+    output: 7415,
+    reasoning: 3669,
+  });
+});
+
 const providerTurn = (usage: object | undefined) =>
   ({
     id: "turn",

@@ -111,9 +111,16 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
   const labels = usePartLabels();
   const projection = useThreadOutline(thread)?.projection;
   const provider = projection?.thread.activeProviderThreadId;
+  const providerTurns = projection
+    ? keptProviderTurns(projection).filter((t) => !provider || t.providerThreadId === provider)
+    : [];
+  // While a turn is running, its usage has not arrived yet. Keep showing the last
+  // completed turn's counters rather than replacing every row with a dash.
   const turn =
-    projection &&
-    keptProviderTurns(projection).findLast((t) => !provider || t.providerThreadId === provider);
+    providerTurns.findLast((t) => {
+      const usage = t.turnTokenUsage;
+      return usage && usage.usageStatus !== "unavailable" && !usage.localCommand;
+    }) ?? providerTurns.at(-1);
   const { input, cached, hitRate, output, reasoning } = tokenDetails(context, turn);
   const data = useContextData(thread, 600);
   const latest = data.points.findLast(
@@ -125,20 +132,23 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
   const max = latest?.max ?? (context?.maxTokens || null);
   const free =
     max !== null && used !== null ? Math.max(0, max - used) : (context?.remainingTokens ?? null);
+  const hasParts = latest?.parts != null;
   const parts = [
-    ...PARTS.flatMap((part) => {
-      const value = latest?.parts?.[part];
-      if (STUDIO_PARTS.has(part) && !value) return [];
-      return [
-        [
-          part === "other" && latest && (!latest.known || latest.pending)
-            ? gt`Unknown`
-            : partLabel(part, labels, latest),
-          value,
-          partColor(part, latest),
-        ] as const,
-      ];
-    }),
+    ...(hasParts
+      ? PARTS.flatMap((part) => {
+          const value = latest.parts?.[part];
+          if (STUDIO_PARTS.has(part) && !value) return [];
+          return [
+            [
+              part === "other" && latest && (!latest.known || latest.pending)
+                ? gt`Unknown`
+                : partLabel(part, labels, latest),
+              value,
+              partColor(part, latest),
+            ] as const,
+          ];
+        })
+      : []),
     [gt`Free`, free, "bg-muted-foreground/10"] as const,
   ];
   const threshold = latest?.threshold ?? context?.autoCompactThreshold ?? null;
@@ -159,6 +169,11 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
           />
         ))}
       </div>
+      {hasParts ? null : (
+        <p className="text-muted-foreground">
+          {gt`This harness has not reported a finished turn's context yet.`}
+        </p>
+      )}
       <dl className="space-y-1.5">
         {parts.map(([name, value, color]) => (
           <div key={name} className="flex items-center gap-2">

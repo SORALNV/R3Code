@@ -12,12 +12,24 @@ export function tokenDetails(
   turn: ProviderTurn | undefined,
 ) {
   const usage = turn?.turnTokenUsage;
+  const hasContextDetails =
+    context != null &&
+    (context.lastInputTokens != null ||
+      context.lastCachedInputTokens != null ||
+      context.lastOutputTokens != null ||
+      context.lastReasoningOutputTokens != null ||
+      context.inputTokens != null ||
+      context.cachedInputTokens != null ||
+      context.outputTokens != null ||
+      context.reasoningOutputTokens != null);
   // A compaction or provider switch can invalidate an earlier turn's counters.
+  // Providers that only report thread-level context (no per-turn tokenUsage) still
+  // have their completed turn's counters in turnTokenUsage.
   const fallback =
     usage &&
     usage.usageStatus !== "unavailable" &&
     !usage.localCommand &&
-    (!context || context.updatedAt === turn?.tokenUsage?.updatedAt)
+    (!context || !hasContextDetails || context.updatedAt === turn?.tokenUsage?.updatedAt)
       ? usage
       : null;
   const measuredInput = context?.lastInputTokens ?? context?.inputTokens ?? null;
