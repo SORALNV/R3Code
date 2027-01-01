@@ -31,3 +31,6 @@ stable. The T3 engine is never modified.
 | Round scroll-follow button with a queued-messages badge            | `apps/web/src/components/r3code/ScrollFollowButton.tsx`         | `data-scroll-to-end`                            |
 | Thread details group into collapsible sections with summaries      | `apps/web/src/components/r3code/threadDetailsSections.logic.ts` | `moveBlockBetweenSections`                      |
 | Voice input: opt-in, any single key, mic on the recording row      | `apps/web/src/components/r3code/voiceSettings.ts`               | `r3code:voice:enabled`                          |
+| Streamed replies fade in character by character, on by default     | `apps/web/src/components/r3code/smoothTextSettings.ts`          | `r3code:smooth-text:enabled`                    |
+| Subchats nest under their parent from server lineage               | `apps/web/src/components/r3code/useSidebarSubchats.ts`          | `deriveSubchatParents`                          |
+| R3 Graphite selectable theme with the J3 palette                   | `apps/web/src/components/r3code/graphiteTheme.ts`               | `r3-graphite`                                   |

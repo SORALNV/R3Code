@@ -1,0 +1,71 @@
+/* R3 Graphite: J3's opaque dark palette expressed as R3Code theme variables. */
+html[data-theme-id="r3-graphite"] {
+  --app-theme-canvas: #191919;
+  --app-theme-chrome: #191919;
+  --app-theme-toolbar: #191919;
+  --app-theme-toolbar-foreground: #efefef;
+  --app-theme-toolbar-border: #363636;
+  --app-theme-toolbar-control: #252425;
+  --app-theme-toolbar-control-foreground: #efefef;
+  --app-theme-toolbar-control-hover: #313131;
+  --app-theme-surface: #252425;
+  --app-theme-surface-raised: #313131;
+  --app-theme-surface-overlay: #2a2a2a;
+  --app-theme-text: #efefef;
+  --app-theme-text-muted: #9f9f9f;
+  --app-theme-border: #363636;
+  --app-theme-input: #313131;
+  --app-theme-focus: #68a9ee;
+  --app-theme-accent: #68a9ee;
+  --app-theme-accent-foreground: #191919;
+  --app-theme-secondary: #252425;
+  --app-theme-secondary-foreground: #efefef;
+  --app-theme-muted: #252425;
+  --app-theme-muted-foreground: #9f9f9f;
+  --app-theme-placeholder: #9f9f9f;
+  --app-theme-secondary-label: #9f9f9f;
+  --app-theme-icon-muted: #9f9f9f;
+  --app-theme-error: oklch(0.655108 0.221148 23.473);
+  --app-theme-error-foreground: oklch(0.702184 0.189226 22.228);
+  --app-theme-error-surface: oklch(0.281808 0.046226 17.349);
+  --app-theme-warning: oklch(0.772406 0.172798 65.367);
+  --app-theme-warning-foreground: oklch(0.829017 0.171221 81.038);
+  --app-theme-warning-surface: oklch(0.311912 0.044818 76.664);
+  --app-theme-update: #68a9ee;
+  --app-theme-update-foreground: #191919;
+  --app-theme-update-surface: #44505e;
+  --app-theme-accent-surface: #313131;
+  --app-theme-accent-surface-foreground: #efefef;
+  --app-theme-message-surface: #252425;
+  --app-theme-message-foreground: #efefef;
+  --app-theme-message-action: #efefef;
+  --app-theme-message-action-foreground: #191919;
+  --app-theme-message-action-hover: #d8d8d8;
+  --app-theme-code-background: #252425;
+  --app-theme-code-foreground: #efefef;
+  --app-theme-search-match-background: oklch(0.433583 0.120597 251.303);
+  --app-theme-search-match-foreground: oklch(0.990339 0.008411 325.64);
+  --app-theme-search-match-active-background: oklch(0.613703 0.12085 250.729);
+  --app-theme-search-match-active-foreground: oklch(0.222003 0.03479 328.979);
+  --app-theme-sidebar: #202121;
+  --app-theme-sidebar-foreground: #efefef;
+  --app-theme-sidebar-muted-foreground: #9f9f9f;
+  --app-theme-sidebar-control-surface: #252425;
+  --app-theme-sidebar-row-hover: #313131;
+  --app-theme-sidebar-row-active: #434343;
+  --app-theme-sidebar-row-selected: #434343;
+  --app-theme-sidebar-border: #363636;
+  --app-theme-terminal-background: #191919;
+  --app-theme-terminal-foreground: #efefef;
+  --app-theme-terminal-cursor: #68a9ee;
+  --app-theme-terminal-selection-background: #44505e;
+  --app-theme-terminal-scrollbar: oklch(0.433423 0.026709 251.165);
+  --app-theme-terminal-scrollbar-hover: oklch(0.513423 0.026709 251.165);
+}
+
+/* J3's opaque scrollbars; outranks the root dark variant. */
+html[data-theme-id="r3-graphite"]:is(.dark, .dark *) {
+  --app-scrollbar-width: 10px;
+  --app-scrollbar-thumb: rgb(255 255 255 / 16%);
+  --app-scrollbar-thumb-hover: rgb(255 255 255 / 28%);
+}

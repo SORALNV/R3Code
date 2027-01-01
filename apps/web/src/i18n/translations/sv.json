@@ -8958,6 +8958,7 @@
   "e8bae8d3ff46138b": "R3Code döljer igenkända autentiseringsuppgifter i verktygsförhandsvisningar och ber dig granska kommandon innan åtgärder importeras från t3.json. Originalposterna på värden är oförändrade.",
   "b58fa54a1f2a85be": "Anslutningar och värdtelemetri",
   "8ce239f31236f95d": "Varje värd styr sin egen telemetri. Äldre värdar kanske inte rapporterar sina inställningar.",
+  "91a9a8007551810f": "Smooth text",
   "58e7457d6c64ab54": [["count", "plural", { "one": "Archive the settled thread?\nIt stays available in Settings > Archive.", "other": ["Archive ", ["count"], " settled threads?\nThey stay available in Settings > Archive."] }]],
   "e366d078af5feee2": [["count", "plural", { "one": [["count"], " thread could not be archived"], "other": [["count"], " threads could not be archived"] }]],
   "bafa61aa4a1ae84c": "Pink",

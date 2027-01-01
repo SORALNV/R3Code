@@ -8456,6 +8456,7 @@
   "e8bae8d3ff46138b": "R3Code는 인식된 자격 증명을 도구 미리 보기에서 숨기고, t3.json에서 작업을 가져오기 전에 명령을 검토하도록 요청합니다. 호스트의 원본 기록은 변경되지 않습니다.",
   "b58fa54a1f2a85be": "연결 및 호스트 텔레메트리",
   "8ce239f31236f95d": "각 호스트는 자체 텔레메트리를 제어합니다. 이전 호스트는 설정을 보고하지 않을 수 있습니다.",
+  "91a9a8007551810f": "Smooth text",
   "58e7457d6c64ab54": [["count", "plural", { "one": "Archive the settled thread?\nIt stays available in Settings > Archive.", "other": ["Archive ", ["count"], " settled threads?\nThey stay available in Settings > Archive."] }]],
   "e366d078af5feee2": [["count", "plural", { "one": [["count"], " thread could not be archived"], "other": [["count"], " threads could not be archived"] }]],
   "bafa61aa4a1ae84c": "Pink",

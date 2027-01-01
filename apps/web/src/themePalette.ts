@@ -58,6 +58,7 @@ import {
   type ThemeSyntax,
   type ThemeVariants,
 } from "@t3tools/shared/themePalettes";
+import { R3_CUSTOM_THEMES } from "./components/r3code/graphiteTheme";
 import {
   CONTEXT_CHIP_ACCENTS,
   contextChipColorVariable,
@@ -289,6 +290,24 @@ const EMPTY_CUSTOM_THEMES: ReadonlyArray<ThemeDefinition> = [];
 export function getCustomThemes(): ReadonlyArray<ThemeDefinition> {
   const snapshot = getCustomThemeLibrarySnapshot();
   return snapshot.status === "ready" ? snapshot.themes : EMPTY_CUSTOM_THEMES;
+}
+
+const R3_CUSTOM_THEME_IDS: ReadonlySet<string> = new Set(R3_CUSTOM_THEMES.map((theme) => theme.id));
+
+let allCustomThemesSource: ReadonlyArray<ThemeDefinition> | null = null;
+let allCustomThemesCache: ReadonlyArray<ThemeDefinition> = [];
+
+/** Stored custom themes plus the built-in R3 themes, with stored copies taking precedence. */
+export function getAllCustomThemes(): ReadonlyArray<ThemeDefinition> {
+  const stored = getCustomThemes();
+  if (stored === allCustomThemesSource) return allCustomThemesCache;
+  const storedById = new Map(stored.map((theme) => [theme.id, theme]));
+  allCustomThemesSource = stored;
+  allCustomThemesCache = [
+    ...R3_CUSTOM_THEMES.map((theme) => storedById.get(theme.id) ?? theme),
+    ...stored.filter((theme) => !R3_CUSTOM_THEME_IDS.has(theme.id)),
+  ];
+  return allCustomThemesCache;
 }
 
 function publishedThemeColors(
@@ -549,7 +568,7 @@ export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | nu
   const themeId = themeIdFromPreference(theme);
   return (
     BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
-    getCustomThemes().find((definition) => definition.id === themeId) ??
+    getAllCustomThemes().find((definition) => definition.id === themeId) ??
     getEnvironmentThemes().find((definition) => definition.id === themeId) ??
     null
   );
@@ -681,6 +700,7 @@ export function updateCustomTheme(theme: ThemeDefinition): ThemeDefinition {
   const themes = library.themes;
   const themeIndex = themes.findIndex((existing) => existing.id === theme.id);
   if (themeIndex === -1) {
+    if (R3_CUSTOM_THEME_IDS.has(theme.id)) return installCustomTheme(theme);
     throw translatableError(msg`The theme "${{ label: theme.label }}" is not installed.`);
   }
 

@@ -8253,6 +8253,7 @@
   "e8bae8d3ff46138b": "R3Code 会在工具预览中隐藏识别到的凭据，并在从 t3.json 导入操作前要求你检查命令。主机上的原始记录保持不变。",
   "b58fa54a1f2a85be": "连接与主机遥测",
   "8ce239f31236f95d": "每台主机控制自己的遥测。较旧的主机可能不会报告其设置。",
+  "91a9a8007551810f": "Smooth text",
   "58e7457d6c64ab54": [["count", "plural", { "one": "Archive the settled thread?\nIt stays available in Settings > Archive.", "other": ["Archive ", ["count"], " settled threads?\nThey stay available in Settings > Archive."] }]],
   "e366d078af5feee2": [["count", "plural", { "one": [["count"], " thread could not be archived"], "other": [["count"], " threads could not be archived"] }]],
   "bafa61aa4a1ae84c": "Pink",
