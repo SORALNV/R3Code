@@ -59,6 +59,7 @@ import {
   type ThemeVariants,
 } from "@t3tools/shared/themePalettes";
 import { R3_CUSTOM_THEMES } from "./components/r3code/graphiteTheme";
+import { R3_GLASS_THEME } from "./components/r3code/glassTheme";
 import {
   CONTEXT_CHIP_ACCENTS,
   contextChipColorVariable,
@@ -292,7 +293,13 @@ export function getCustomThemes(): ReadonlyArray<ThemeDefinition> {
   return snapshot.status === "ready" ? snapshot.themes : EMPTY_CUSTOM_THEMES;
 }
 
-const R3_CUSTOM_THEME_IDS: ReadonlySet<string> = new Set(R3_CUSTOM_THEMES.map((theme) => theme.id));
+const R3_BUILT_IN_CUSTOM_THEMES: ReadonlyArray<ThemeDefinition> = [
+  ...R3_CUSTOM_THEMES,
+  R3_GLASS_THEME,
+];
+const R3_CUSTOM_THEME_IDS: ReadonlySet<string> = new Set(
+  R3_BUILT_IN_CUSTOM_THEMES.map((theme) => theme.id),
+);
 
 let allCustomThemesSource: ReadonlyArray<ThemeDefinition> | null = null;
 let allCustomThemesCache: ReadonlyArray<ThemeDefinition> = [];
@@ -304,7 +311,7 @@ export function getAllCustomThemes(): ReadonlyArray<ThemeDefinition> {
   const storedById = new Map(stored.map((theme) => [theme.id, theme]));
   allCustomThemesSource = stored;
   allCustomThemesCache = [
-    ...R3_CUSTOM_THEMES.map((theme) => storedById.get(theme.id) ?? theme),
+    ...R3_BUILT_IN_CUSTOM_THEMES.map((theme) => storedById.get(theme.id) ?? theme),
     ...stored.filter((theme) => !R3_CUSTOM_THEME_IDS.has(theme.id)),
   ];
   return allCustomThemesCache;

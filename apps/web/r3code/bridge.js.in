@@ -1,5 +1,10 @@
 // The shell has one privileged surface, the local, signed main frame.
 if (window === window.top && location.protocol === "tauri:" && location.hostname === "localhost") {
+  const markShell = () => {
+    if (document.documentElement) document.documentElement.dataset.r3Shell = "macos";
+  };
+  if (document.documentElement) markShell();
+  else document.addEventListener("DOMContentLoaded", markShell, { once: true });
   Object.defineProperty(window, "r3code", {
     value: Object.freeze({
       relayUrl: "__PUBLIC_RELAY__",

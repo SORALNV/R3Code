@@ -7,6 +7,7 @@ use tauri::{
     menu::{Menu, SubmenuBuilder},
     utils::assets::{AssetKey, AssetsIter, CspHash},
     webview::{DownloadEvent, NewWindowResponse},
+    window::{Effect, EffectState, EffectsBuilder},
     Assets, Manager, Url, WebviewUrl, WebviewWindowBuilder, Wry,
 };
 
@@ -92,6 +93,13 @@ fn main() {
                 .inner_size(1220., 820.)
                 .min_inner_size(640., 460.)
                 .disable_drag_drop_handler()
+                .transparent(true)
+                .effects(
+                    EffectsBuilder::new()
+                        .effect(Effect::UnderWindowBackground)
+                        .state(EffectState::Active)
+                        .build(),
+                )
                 .initialization_script(include_str!(concat!(env!("OUT_DIR"), "/bridge.js")))
                 .on_navigation(bundled)
                 // WKWebView cancels <a download> without an explicit handler.

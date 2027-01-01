@@ -1,0 +1,117 @@
+/* R3 Glass: J3's warm dark palette with solid fallbacks, plus translucent
+   surfaces when the macOS shell provides under-window vibrancy. */
+html[data-theme-id="r3-glass"] {
+  --app-theme-canvas: #33312e;
+  --app-theme-chrome: #33312e;
+  --app-theme-toolbar: #33312e;
+  --app-theme-toolbar-foreground: #f1efec;
+  --app-theme-toolbar-border: #474440;
+  --app-theme-toolbar-control: #3e3b37;
+  --app-theme-toolbar-control-foreground: #f1efec;
+  --app-theme-toolbar-control-hover: #47443f;
+  --app-theme-surface: #3e3b37;
+  --app-theme-surface-raised: #47443f;
+  --app-theme-surface-overlay: #211f1d;
+  --app-theme-text: #f1efec;
+  --app-theme-text-muted: #d0ccc6;
+  --app-theme-border: #4e4b46;
+  --app-theme-input: #47443f;
+  --app-theme-focus: #68a9ee;
+  --app-theme-accent: #68a9ee;
+  --app-theme-accent-foreground: #191919;
+  --app-theme-secondary: #3e3b37;
+  --app-theme-secondary-foreground: #f1efec;
+  --app-theme-muted: #3e3b37;
+  --app-theme-muted-foreground: #d0ccc6;
+  --app-theme-placeholder: #d0ccc6;
+  --app-theme-secondary-label: #d0ccc6;
+  --app-theme-icon-muted: #d0ccc6;
+  --app-theme-error: oklch(0.655108 0.221148 23.473);
+  --app-theme-error-foreground: oklch(0.702184 0.189226 22.228);
+  --app-theme-error-surface: oklch(0.281808 0.046226 17.349);
+  --app-theme-warning: oklch(0.772406 0.172798 65.367);
+  --app-theme-warning-foreground: oklch(0.829017 0.171221 81.038);
+  --app-theme-warning-surface: oklch(0.311912 0.044818 76.664);
+  --app-theme-update: #68a9ee;
+  --app-theme-update-foreground: #191919;
+  --app-theme-update-surface: #44505e;
+  --app-theme-accent-surface: #47443f;
+  --app-theme-accent-surface-foreground: #f1efec;
+  --app-theme-message-surface: #413e3b;
+  --app-theme-message-foreground: #f1efec;
+  --app-theme-message-action: #f1efec;
+  --app-theme-message-action-foreground: #191919;
+  --app-theme-message-action-hover: #d8d8d8;
+  --app-theme-code-background: #272522;
+  --app-theme-code-foreground: #f1efec;
+  --app-theme-search-match-background: oklch(0.433583 0.120597 251.303);
+  --app-theme-search-match-foreground: oklch(0.990339 0.008411 325.64);
+  --app-theme-search-match-active-background: oklch(0.613703 0.12085 250.729);
+  --app-theme-search-match-active-foreground: oklch(0.222003 0.03479 328.979);
+  --app-theme-sidebar: #181716;
+  --app-theme-sidebar-foreground: #f1efec;
+  --app-theme-sidebar-muted-foreground: #d0ccc6;
+  --app-theme-sidebar-control-surface: #262422;
+  --app-theme-sidebar-row-hover: #262422;
+  --app-theme-sidebar-row-active: #35322f;
+  --app-theme-sidebar-row-selected: #35322f;
+  --app-theme-sidebar-border: #2f2c2a;
+  --app-theme-terminal-background: #272522;
+  --app-theme-terminal-foreground: #f1efec;
+  --app-theme-terminal-cursor: #68a9ee;
+  --app-theme-terminal-selection-background: #44505e;
+  --app-theme-terminal-scrollbar: oklch(0.433423 0.026709 251.165);
+  --app-theme-terminal-scrollbar-hover: oklch(0.513423 0.026709 251.165);
+  --color-chart-model: #b39dff;
+  --color-chart-compaction: #6fd6c4;
+  --color-chart-call: #f58bb8;
+  --color-chart-cache: #63c9b8;
+  --color-chart-tool: #f0b65c;
+  --color-chart-unknown: #1c1a18;
+  --color-chart-reasoning: #62c3d8;
+}
+
+/* J3's opaque scrollbars; outranks the root dark variant. */
+html[data-theme-id="r3-glass"]:is(.dark, .dark *) {
+  --app-scrollbar-width: 10px;
+  --app-scrollbar-thumb: rgb(255 255 255 / 16%);
+  --app-scrollbar-thumb-hover: rgb(255 255 255 / 28%);
+}
+
+/* Glass surfaces only inside the macOS shell and only when the user allows transparency. */
+@media (prefers-reduced-transparency: no-preference) {
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"] {
+    --app-theme-canvas: rgba(38, 35, 32, 0.72) !important;
+    --app-theme-chrome: rgba(38, 35, 32, 0.76) !important;
+    --app-theme-toolbar: rgba(38, 35, 32, 0.68) !important;
+    --app-theme-toolbar-border: rgba(71, 68, 64, 0.7) !important;
+    --app-theme-toolbar-control: rgba(62, 59, 55, 0.6) !important;
+    --app-theme-toolbar-control-hover: rgba(71, 68, 63, 0.68) !important;
+    --app-theme-surface: rgba(62, 59, 55, 0.58) !important;
+    --app-theme-surface-raised: rgba(71, 68, 63, 0.66) !important;
+    --app-theme-surface-overlay: rgba(33, 31, 29, 0.88) !important;
+    --app-theme-border: rgba(78, 75, 70, 0.72) !important;
+    --app-theme-input: rgba(71, 68, 63, 0.66) !important;
+    --app-theme-secondary: rgba(62, 59, 55, 0.58) !important;
+    --app-theme-muted: rgba(62, 59, 55, 0.52) !important;
+    --app-theme-update-surface: rgba(68, 80, 94, 0.72) !important;
+    --app-theme-accent-surface: rgba(71, 68, 63, 0.62) !important;
+    --app-theme-message-surface: rgba(255, 255, 255, 0.065) !important;
+    --app-theme-code-background: rgba(39, 37, 34, 0.78) !important;
+    --app-theme-sidebar: rgba(24, 23, 22, 0.7) !important;
+    --app-theme-sidebar-control-surface: rgba(38, 36, 34, 0.66) !important;
+    --app-theme-sidebar-row-hover: rgba(38, 36, 34, 0.56) !important;
+    --app-theme-sidebar-row-active: rgba(53, 50, 47, 0.68) !important;
+    --app-theme-sidebar-row-selected: rgba(53, 50, 47, 0.68) !important;
+    --app-theme-sidebar-border: rgba(47, 44, 42, 0.72) !important;
+    --app-theme-terminal-background: rgba(39, 37, 34, 0.82) !important;
+    --app-theme-terminal-selection-background: rgba(68, 80, 94, 0.72) !important;
+    --glass-opacity: 94%;
+  }
+
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"],
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"] body,
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"] #root {
+    background: transparent !important;
+  }
+}
