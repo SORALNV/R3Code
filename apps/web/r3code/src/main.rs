@@ -96,7 +96,9 @@ fn main() {
                 .transparent(true)
                 .effects(
                     EffectsBuilder::new()
-                        .effect(Effect::UnderWindowBackground)
+                        // The sidebar material is the bright frosted glass the
+                        // under-window background never shows.
+                        .effect(Effect::Sidebar)
                         .state(EffectState::Active)
                         .build(),
                 )

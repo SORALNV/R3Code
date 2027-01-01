@@ -47,8 +47,15 @@ describe("R3 Glass theme", () => {
     expect(glassCss).toContain('html[data-theme-id="r3-glass"][data-r3-shell="macos"]');
     expect(glassCss).toContain("@media (prefers-reduced-transparency: no-preference)");
     expect(glassCss).toContain("background: transparent !important;");
-    expect(glassCss).toContain("rgba(38, 35, 32, 0.72)");
+    expect(glassCss).toContain("rgba(32, 30, 27, 0.55)");
     expect(glassCss).toContain("--color-chart-model:");
     expect(bridgeSource).toContain('document.documentElement.dataset.r3Shell = "macos"');
+  });
+
+  it("frosts its glass surfaces and crowns the header with a specular hairline", () => {
+    expect(glassCss).toContain("--glass-blur: 36px;");
+    expect(glassCss).toContain("--glass-saturation: 1.9;");
+    expect(glassCss).toContain("--chat-composer-highlight: rgb(255 255 255 / 8%)");
+    expect(glassCss).toContain("box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%)");
   });
 });
