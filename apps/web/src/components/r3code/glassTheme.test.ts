@@ -11,6 +11,7 @@ import {
 import { R3_GLASS_THEME } from "./glassTheme";
 
 const glassCss = NodeFS.readFileSync(new URL("./glassTheme.css", import.meta.url), "utf8");
+const indexCss = NodeFS.readFileSync(new URL("../../index.css", import.meta.url), "utf8");
 const bridgeSource = NodeFS.readFileSync(
   new URL("../../../r3code/bridge.js.in", import.meta.url),
   "utf8",
@@ -50,6 +51,16 @@ describe("R3 Glass theme", () => {
     expect(glassCss).toContain("rgba(32, 30, 27, 0.55)");
     expect(glassCss).toContain("--color-chart-model:");
     expect(bridgeSource).toContain('document.documentElement.dataset.r3Shell = "macos"');
+  });
+
+  it("keeps chart tokens outside the inline theme so utilities follow R3 overrides", () => {
+    const inlineStart = indexCss.indexOf("@theme inline");
+    const chartBlock = indexCss.indexOf("/* Chart tokens stay outside the inline theme");
+    expect(inlineStart).toBeGreaterThan(-1);
+    expect(chartBlock).toBeGreaterThan(-1);
+    expect(chartBlock).toBeLessThan(inlineStart);
+    expect(indexCss.slice(inlineStart)).not.toContain("--color-chart-model:");
+    expect(indexCss.slice(chartBlock, inlineStart)).toMatch(/@theme\s*\{[^}]*--color-chart-model:/);
   });
 
   it("frosts its glass surfaces and crowns the header with a specular hairline", () => {
