@@ -276,7 +276,9 @@ import {
   type SectionInbox,
 } from "./r3code/inboxDisplay.logic";
 import { ArchiveCompleted } from "./r3code/ArchiveCompleted";
+import { useSidebarSubchats } from "./r3code/useSidebarSubchats";
 import { VoiceInputSettingsMenu } from "./r3code/VoiceInputSettingsMenu";
+import { SmoothTextSettingsMenu } from "./r3code/SmoothTextSettingsMenu";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -1096,6 +1098,21 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
+function useSidebarOutlinesWithSubchats(
+  input: Parameters<typeof useSidebarOutlines>[0] & {
+    readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
+  },
+) {
+  const { threadByKey, ...outlineInput } = input;
+  const outlines = useSidebarOutlines(outlineInput);
+  const subchatTree = useSidebarSubchats(outlines.orderedThreadKeys, threadByKey);
+  const hiddenSubchatKeys = new Set(
+    outlines.orderedThreadKeys.filter((key) => !subchatTree.rows.has(key)),
+  );
+  const orderedThreadKeys = outlines.orderedThreadKeys.filter((key) => subchatTree.rows.has(key));
+  return { ...outlines, subchatTree, hiddenSubchatKeys, orderedThreadKeys };
+}
+
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const messages = useMessages();
@@ -1625,20 +1642,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
 
   const setThreadGroups = useSetThreadGroups();
-  const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
-    useSidebarOutlines({
-      sections: [
-        ["pinned", pinnedThreads],
-        ["active", projectFolders === null ? activeThreads : []],
-        ["working", workingShelfExpanded ? visibleWorkingThreads : []],
-        ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
-        ["settled", settledShelfExpanded ? renderedSettledThreads : []],
-      ],
-      routeKey: routeRowThreadKey,
-      threadKeys: allOrderedThreadKeys,
-      settledThreads,
-      loadedThreads: threads,
-    });
+  const {
+    outlines,
+    groupOutlines,
+    groupOutlinesByGroup,
+    toggleGroup,
+    subchatTree,
+    hiddenSubchatKeys,
+    orderedThreadKeys,
+  } = useSidebarOutlinesWithSubchats({
+    sections: [
+      ["pinned", pinnedThreads],
+      ["active", projectFolders === null ? activeThreads : []],
+      ["working", workingShelfExpanded ? visibleWorkingThreads : []],
+      ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
+      ["settled", settledShelfExpanded ? renderedSettledThreads : []],
+    ],
+    routeKey: routeRowThreadKey,
+    threadKeys: allOrderedThreadKeys,
+    settledThreads,
+    loadedThreads: threads,
+    threadByKey,
+  });
   const pinnedByGroup = pinnedThreadsByGroup(threads);
   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
     threadGroupPinTargets(
@@ -2618,11 +2643,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ): SidebarListItem[] =>
       list.flatMap((thread): SidebarListItem[] => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+        if (hiddenSubchatKeys.has(key)) return [];
         const outline = outlines.get(key);
         if (!outline) return [{ kind: "thread", key, section }];
         const group = outline.group.id;
+        const firstVisibleMember = outline.members.find(
+          (member) => !hiddenSubchatKeys.has(threadShellKey(member)),
+        );
         return [
-          ...(outline.members[0] === thread
+          ...(firstVisibleMember === thread
             ? [
                 {
                   kind: "group" as const,
@@ -3942,6 +3971,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onOpenAddProject={openAddProjectCommandPalette}
                   machineCloudsMenu={
                     <>
+                      <SmoothTextSettingsMenu />
                       <VoiceInputSettingsMenu />
                       <MachineCloudsMenu machines={otherMachines} colors={machineColorById} />
                     </>
@@ -4191,6 +4221,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const branch = subchatTree.rows.get(threadKey);
+                      const rowBranch =
+                        branch !== undefined && (branch.hasChildren || branch.parent !== undefined)
+                          ? branch
+                          : undefined;
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
@@ -4203,6 +4238,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}
+                          branch={rowBranch}
+                          toggleBranch={subchatTree.toggle}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
                           sortableDisabled={
@@ -4233,6 +4270,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           layout={rowLayout}
                           section={section}
                           navigationParent={
+                            branch?.parent ??
                             outline?.id ??
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
@@ -4472,6 +4510,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
+                            if (hiddenSubchatKeys.has(threadShellKey(thread))) continue;
                             items.push(renderThreadRow(thread, "active", folderRow));
                           }
                           if (showMore || folder.canShowLess) {
