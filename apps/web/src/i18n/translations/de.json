@@ -13744,5 +13744,21 @@
   "30159479c8e03c18": "Arbeitszeit",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
   "467c8192b9726ba6": "Erledigt aufheben",
-  "9e8470dfcf1004d6": "Thread erledigen"
+  "9e8470dfcf1004d6": "Thread erledigen",
+  "e147ecc669cd57ec": "Innerhalb von 5 Minuten",
+  "e1e6a8e969884c65": "5–60 Minuten",
+  "8195daa77e911fe4": "Über 1 Stunde",
+  "d733f674d293a35d": ["Wiederholte Kompaktionen: ", ["_gt_1"], " Threads"],
+  "96635d70005a30b4": ["Anfragen nach einer Stunde Leerlauf kosten ", ["_gt_1"], "x mehr"],
+  "2a50ab6475b2f6db": [["_gt_1"], " Turns ohne bekannte Preise sind ausgeschlossen."],
+  "17a24b44b60a8758": "Kosteneinblicke für Schleifen",
+  "4559800d7a750682": "API-Schätzungen aus aufgezeichneten Turns und Studio-Logs.",
+  "c798642f5b113171": "Cache-Schreiben",
+  "87bcfd832b5764bb": "Großer, von Schleifen erneut gesendeter Kontext landet oft hier.",
+  "9e43f1aa8254b880": "Cache-Lesen",
+  "c74cfe6e4621d9e1": "Pro Token günstig, aber viele Zugriffe summieren sich.",
+  "aa1d6f0edb275e71": "Kompaktionen",
+  "7bc1ac4265ce967e": "Reduzierte Tokens",
+  "df05c6b14f288783": "Median der Kosten des nächsten Turns",
+  "c7ecff0b4648d35c": "Threads mit den meisten Cache-Schreibvorgängen"
 }

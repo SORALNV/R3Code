@@ -13230,5 +13230,21 @@
   "30159479c8e03c18": "Arbetstid",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
   "467c8192b9726ba6": "Markera tråden som ej klar",
-  "9e8470dfcf1004d6": "Markera tråden som klar"
+  "9e8470dfcf1004d6": "Markera tråden som klar",
+  "e147ecc669cd57ec": "Inom 5 minuter",
+  "e1e6a8e969884c65": "5–60 minuter",
+  "8195daa77e911fe4": "Över 1 timme",
+  "d733f674d293a35d": ["Upprepade komprimeringar: ", ["_gt_1"], " trådar"],
+  "96635d70005a30b4": ["Förfrågningar efter en timmes inaktivitet kostar ", ["_gt_1"], "x mer"],
+  "2a50ab6475b2f6db": [["_gt_1"], " turer utan kända priser är exkluderade."],
+  "17a24b44b60a8758": "Kostnadsinsikter för loopar",
+  "4559800d7a750682": "API-uppskattningar från registrerade turer och Studio-loggar.",
+  "c798642f5b113171": "Cache-skrivning",
+  "87bcfd832b5764bb": "Stor kontext som skickas igen av loopar hamnar ofta här.",
+  "9e43f1aa8254b880": "Cache-läsning",
+  "c74cfe6e4621d9e1": "Billigt per token, men många läsningar summerar.",
+  "aa1d6f0edb275e71": "Komprimeringar",
+  "7bc1ac4265ce967e": "Minskade tokens",
+  "df05c6b14f288783": "Mediankostnad för nästa tur",
+  "c7ecff0b4648d35c": "Trådar med flest cache-skrivningar"
 }

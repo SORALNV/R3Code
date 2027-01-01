@@ -13549,5 +13549,21 @@
   "30159479c8e03c18": "Temps de travail",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
   "467c8192b9726ba6": "Rouvrir le fil",
-  "9e8470dfcf1004d6": "Clore le fil"
+  "9e8470dfcf1004d6": "Clore le fil",
+  "e147ecc669cd57ec": "Moins de 5 minutes",
+  "e1e6a8e969884c65": "5–60 minutes",
+  "8195daa77e911fe4": "Plus d’une heure",
+  "d733f674d293a35d": ["Compactages répétés : ", ["_gt_1"], " fils"],
+  "96635d70005a30b4": ["Les requêtes après une heure d’inactivité coûtent ", ["_gt_1"], "x plus"],
+  "2a50ab6475b2f6db": [["_gt_1"], " tours sans tarifs connus sont exclus."],
+  "17a24b44b60a8758": "Analyse des coûts des boucles",
+  "4559800d7a750682": "Estimations API à partir des tours enregistrés et des journaux Studio.",
+  "c798642f5b113171": "Écriture de cache",
+  "87bcfd832b5764bb": "Un grand contexte renvoyé par les boucles arrive souvent ici.",
+  "9e43f1aa8254b880": "Lecture de cache",
+  "c74cfe6e4621d9e1": "Peu coûteux par token, mais de nombreuses lectures s’accumulent.",
+  "aa1d6f0edb275e71": "Compactages",
+  "7bc1ac4265ce967e": "Tokens réduits",
+  "df05c6b14f288783": "Coût médian du tour suivant",
+  "c7ecff0b4648d35c": "Fils avec le plus d’écritures de cache"
 }

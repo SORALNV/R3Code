@@ -92,6 +92,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 import { UsageAccessQuestion } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
+import { UsageLoopInsights } from "./UsageLoopInsights";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -917,6 +918,14 @@ function UsageOverview({
             </>
           )}
         </section>
+      ) : null}
+
+      {metric === "cost" ? (
+        <UsageLoopInsights
+          merged={merged}
+          environments={selectedEnvironments}
+          input={shownWindow}
+        />
       ) : null}
 
       <section className="flex flex-col gap-3">

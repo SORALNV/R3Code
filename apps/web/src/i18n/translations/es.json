@@ -13490,5 +13490,21 @@
   "30159479c8e03c18": "Tiempo de trabajo",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
   "467c8192b9726ba6": "Quitar hilo de resueltos",
-  "9e8470dfcf1004d6": "Resolver hilo"
+  "9e8470dfcf1004d6": "Resolver hilo",
+  "e147ecc669cd57ec": "En menos de 5 minutos",
+  "e1e6a8e969884c65": "5–60 minutos",
+  "8195daa77e911fe4": "Más de 1 hora",
+  "d733f674d293a35d": ["Compactaciones repetidas: ", ["_gt_1"], " hilos"],
+  "96635d70005a30b4": ["Las solicitudes tras una hora inactiva cuestan ", ["_gt_1"], "x más"],
+  "2a50ab6475b2f6db": [["_gt_1"], " turnos sin tarifas conocidas se excluyen."],
+  "17a24b44b60a8758": "Análisis de costes de bucles",
+  "4559800d7a750682": "Estimaciones de API a partir de turnos registrados y registros de Studio.",
+  "c798642f5b113171": "Escritura en caché",
+  "87bcfd832b5764bb": "El contexto grande reenviado por bucles suele acumularse aquí.",
+  "9e43f1aa8254b880": "Lectura de caché",
+  "c74cfe6e4621d9e1": "Barato por token, pero muchas lecturas se acumulan.",
+  "aa1d6f0edb275e71": "Compactaciones",
+  "7bc1ac4265ce967e": "Tokens reducidos",
+  "df05c6b14f288783": "Coste mediano del siguiente turno",
+  "c7ecff0b4648d35c": "Hilos con más escrituras en caché"
 }

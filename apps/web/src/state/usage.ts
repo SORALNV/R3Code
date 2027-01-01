@@ -17,7 +17,12 @@ import {
   selectEnvironmentUsage,
   type EnvironmentUsageStatus,
 } from "@t3tools/client-runtime/state/usage-selection";
-import { studioUsageAtom, studioUsageUrl } from "../components/harness/studioData";
+import {
+  studioInsightsAtom,
+  studioInsightsUrl,
+  studioUsageAtom,
+  studioUsageUrl,
+} from "../components/harness/studioData";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
@@ -187,6 +192,12 @@ export function useUsage(
         resolved,
       );
       if (url) appAtomRegistry.refresh(studioUsageAtom(url));
+      const insightsUrl = studioInsightsUrl(
+        environment.environmentId,
+        readPreparedConnection(environment.environmentId)?.httpBaseUrl,
+        resolved,
+      );
+      if (insightsUrl) appAtomRegistry.refresh(studioInsightsAtom(insightsUrl));
     }
     return refreshUsage({
       registry: appAtomRegistry,

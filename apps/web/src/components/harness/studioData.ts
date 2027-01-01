@@ -167,6 +167,84 @@ export const studioUsageAtom = Atom.family((url: string) =>
   ),
 );
 
+const InsightGap = Schema.Struct({
+  key: Schema.Literals(["short", "medium", "long"]),
+  turns: Count,
+  medianCostUsd: Schema.Finite,
+  cacheWriteShare: Schema.Finite,
+});
+const InsightThread = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  provider: Schema.String,
+  turns: Count,
+  costUsd: Schema.Finite,
+  cacheWriteUsd: Schema.Finite,
+  cacheWriteShare: Schema.Finite,
+});
+const InsightCompactionCluster = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  count: Count,
+  startedAt: Schema.String,
+  completedAt: Schema.NullOr(Schema.String),
+});
+const StudioInsights = Schema.Struct({
+  turns: Count,
+  threads: Count,
+  costUsd: Schema.Finite,
+  cacheWriteUsd: Schema.Finite,
+  cacheReadUsd: Schema.Finite,
+  unpricedTurns: Count,
+  idleGaps: Schema.Array(InsightGap),
+  topThreads: Schema.Array(InsightThread),
+  compactions: Schema.Struct({
+    count: Count,
+    durationMs: Count,
+    reducedTokens: Count,
+    clusters: Schema.Array(InsightCompactionCluster),
+  }),
+});
+export type StudioInsights = typeof StudioInsights.Type;
+
+const decodeStudioInsights = Schema.decodeUnknownEffect(StudioInsights);
+
+const readStudioInsights = (url: string) =>
+  url === ""
+    ? Effect.succeed(null)
+    : Effect.tryPromise({
+        try: (signal) => fetchStudio(url, signal),
+        catch: (cause) => new StudioError({ cause }),
+      }).pipe(Effect.timeout(8_000), Effect.flatMap(decodeStudioInsights));
+
+export function studioInsightsUrl(
+  environmentId: EnvironmentId,
+  serverUrl: string | undefined,
+  input: UsageSummaryInput,
+): string {
+  if (!r3) return "";
+  const saved = readLocalStorageValue(STORAGE_KEY, AUTO, Schema.String);
+  const origin = resolveOrigin(saved, serverUrl);
+  if (!origin) return "";
+  const query = new URLSearchParams({
+    env: environmentId,
+    sinceDay: input.sinceDay,
+    untilDay: input.untilDay,
+    timeZone: input.timeZone,
+    resolution: input.resolution ?? "day",
+  });
+  if (input.sinceTime) query.set("sinceTime", input.sinceTime);
+  if (input.untilTime) query.set("untilTime", input.untilTime);
+  return `${origin}/insights?${query.toString()}`;
+}
+
+export const studioInsightsAtom = Atom.family((url: string) =>
+  Atom.make(readStudioInsights(url)).pipe(
+    Atom.setIdleTTL(5 * 60_000),
+    Atom.withLabel("r3code:studio-insights"),
+  ),
+);
+
 const LIVE_MS = 5_000;
 // Some harnesses write a call down only after T3 has closed the turn.
 const SETTLE_MS = 3_000;

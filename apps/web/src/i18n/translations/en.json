@@ -12956,5 +12956,21 @@
   "30159479c8e03c18": "Working time",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
   "467c8192b9726ba6": "Un-settle thread",
-  "9e8470dfcf1004d6": "Settle thread"
+  "9e8470dfcf1004d6": "Settle thread",
+  "e147ecc669cd57ec": "Within 5 minutes",
+  "e1e6a8e969884c65": "5–60 minutes",
+  "8195daa77e911fe4": "Over 1 hour",
+  "d733f674d293a35d": ["Repeated compactions: ", ["_gt_1"], " threads"],
+  "96635d70005a30b4": ["Requests after an hour idle cost ", ["_gt_1"], "x more"],
+  "2a50ab6475b2f6db": [["_gt_1"], " turns without known rates are excluded."],
+  "17a24b44b60a8758": "Loop cost insights",
+  "4559800d7a750682": "API estimates from recorded turns and Studio logs.",
+  "c798642f5b113171": "Cache write",
+  "87bcfd832b5764bb": "Large context resent by loops often lands here.",
+  "9e43f1aa8254b880": "Cache read",
+  "c74cfe6e4621d9e1": "Cheap per token, but many reads add up.",
+  "aa1d6f0edb275e71": "Compactions",
+  "7bc1ac4265ce967e": "Reduced tokens",
+  "df05c6b14f288783": "Median next-turn cost",
+  "c7ecff0b4648d35c": "Threads with the most cache writes"
 }

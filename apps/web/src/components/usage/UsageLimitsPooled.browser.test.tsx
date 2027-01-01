@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { UsageDay } from "@t3tools/contracts/usage";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { expect, it } from "vite-plus/test";
@@ -12,7 +13,9 @@ import {
   resolveProviderInstanceInitials,
 } from "~/providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import type { MergedUsage } from "@t3tools/shared/usageMerge";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { UsageLoopInsights } from "./UsageLoopInsights";
 
 const now = Date.parse("2026-01-01T00:00:00.000Z");
 
@@ -160,4 +163,53 @@ it("renders HTTP quota sources as limit bars and keeps their popover details", a
   await expect.poll(() => panel()?.textContent).toContain("Fireworks Nexus");
   expect(panel()?.textContent).toContain("Pro");
   expect(panel()?.textContent).toContain("Resets");
+});
+
+it("shows loop cost insights from the cost mix", async () => {
+  const merged: MergedUsage = {
+    costUsd: 100,
+    uncachedInputTokens: 0,
+    cachedInputTokens: 0,
+    cacheCreationTokens: 0,
+    outputTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 0,
+    records: 1,
+    sessions: 1,
+    providers: [],
+    models: [],
+    daily: [],
+    hourly: [],
+    costQuality: {
+      providerReportedShare: 0,
+      modelPricedShare: 1,
+      unpricedShare: 0,
+      cacheSavingsUsd: 0,
+      cacheSavingsStatus: "complete",
+    },
+    categoryCost: { input: 10, cacheRead: 20, cacheWrite: 50, output: 20, unsplit: 0 },
+    speedCost: { standard: 100, fast: 0, ultrafast: 0, premium: 0 },
+    duplicateSources: [],
+    contributingEnvironments: [],
+    contractMismatches: [],
+  };
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageLoopInsights
+        merged={merged}
+        environments={[]}
+        input={{
+          sinceDay: UsageDay.make("2027-01-01"),
+          untilDay: UsageDay.make("2027-01-01"),
+          timeZone: "UTC",
+          resolution: "day",
+        }}
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByRole("heading", { name: "Loop cost insights" })).toBeVisible();
+  await expect.element(screen.getByText("$50.00")).toBeVisible();
+  await expect
+    .element(screen.getByText("Large context resent by loops often lands here."))
+    .toBeVisible();
 });

@@ -14315,5 +14315,21 @@
   "30159479c8e03c18": "Czas pracy",
   "0401edc3e4d6c983": "Server self-update is disabled in R3Code.",
   "467c8192b9726ba6": "Cofnij dokończenie wątku",
-  "9e8470dfcf1004d6": "Dokończ wątek"
+  "9e8470dfcf1004d6": "Dokończ wątek",
+  "e147ecc669cd57ec": "W ciągu 5 minut",
+  "e1e6a8e969884c65": "5–60 minut",
+  "8195daa77e911fe4": "Ponad 1 godzinę",
+  "d733f674d293a35d": ["Powtarzające się kompresje: ", ["_gt_1"], " wątków"],
+  "96635d70005a30b4": ["Żądania po godzinie bezczynności kosztują ", ["_gt_1"], "x więcej"],
+  "2a50ab6475b2f6db": [["_gt_1"], " tur bez znanych stawek zostało pominiętych."],
+  "17a24b44b60a8758": "Wgląd w koszty pętli",
+  "4559800d7a750682": "Szacunki API z zapisanych tur i logów Studio.",
+  "c798642f5b113171": "Zapis do pamięci podręcznej",
+  "87bcfd832b5764bb": "Duży kontekst wysyłany ponownie przez pętle często tu trafia.",
+  "9e43f1aa8254b880": "Odczyt z pamięci podręcznej",
+  "c74cfe6e4621d9e1": "Tanie za token, ale liczne odczyty się sumują.",
+  "aa1d6f0edb275e71": "Kompresje",
+  "7bc1ac4265ce967e": "Zredukowane tokeny",
+  "df05c6b14f288783": "Mediana kosztu następnej tury",
+  "c7ecff0b4648d35c": "Wątki z największą liczbą zapisów do pamięci podręcznej"
 }
