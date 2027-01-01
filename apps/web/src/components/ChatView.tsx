@@ -17,7 +17,9 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
-import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+import { WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+import { ScrollFollowButton } from "./r3code/ScrollFollowButton";
+import { VoiceKeyToggle } from "./r3code/voiceKeyToggle";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
 import {
@@ -4508,13 +4510,14 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </ThreadWorkspaceMutationIdProvider>
 
-              {showScrollToBottom && !isThreadFindActive && (
-                <ScrollToEndButton
-                  bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
-                  onScrollToEnd={() => scrollToEnd(true)}
-                />
-              )}
+              <ScrollFollowButton
+                visible={showScrollToBottom && !isThreadFindActive}
+                generating={isWorking}
+                queued={queuedRunCount}
+                bottom={scrollToEndClearance + 4}
+                summary={scrollToEndSummary}
+                onScrollToEnd={() => scrollToEnd(true)}
+              />
             </div>
 
             <div
@@ -5142,6 +5145,21 @@ export default function ChatView(props: ChatViewProps) {
       checkpointScopes={serverProjection?.checkpointScopes}
     >
       {content}
+      {embedded ? null : (
+        <VoiceKeyToggle
+          target={{
+            routeTarget:
+              draftId === null
+                ? { kind: "server", threadRef: routeThreadRef }
+                : { kind: "draft", draftId },
+            composerDraftTarget,
+            environmentId,
+            projectId: activeThread?.projectId ?? activeProject?.id ?? null,
+            projectName: activeProject?.title ?? null,
+            label: activeThread?.title ?? null,
+          }}
+        />
+      )}
     </FileMetadataThreadProvider>
   );
 }

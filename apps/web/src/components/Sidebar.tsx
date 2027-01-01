@@ -276,6 +276,7 @@ import {
   type SectionInbox,
 } from "./r3code/inboxDisplay.logic";
 import { ArchiveCompleted } from "./r3code/ArchiveCompleted";
+import { VoiceInputSettingsMenu } from "./r3code/VoiceInputSettingsMenu";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -3940,7 +3941,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
                   machineCloudsMenu={
-                    <MachineCloudsMenu machines={otherMachines} colors={machineColorById} />
+                    <>
+                      <VoiceInputSettingsMenu />
+                      <MachineCloudsMenu machines={otherMachines} colors={machineColorById} />
+                    </>
                   }
                 />
               }

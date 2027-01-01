@@ -53,6 +53,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  MicIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -80,6 +81,7 @@ import type { MessageResolver } from "../../i18n/messages";
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
+import { useVoiceOwnerDictating } from "../../speech/voiceInputSession";
 import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
@@ -1171,6 +1173,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  const dictating = useVoiceOwnerDictating(threadKey);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1662,6 +1665,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       }
     >
       <SquarePenIcon aria-hidden className={draftPenClassName} />
+    </SharedTooltipTrigger>
+  ) : null;
+  const dictationIcon = dictating ? (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={gt`Microphone`}
+          data-testid={`sidebar-dictation-indicator-${thread.id}`}
+          className="inline-flex shrink-0 items-center text-destructive"
+        />
+      }
+      side="top"
+      label={gt`Microphone`}
+    >
+      <MicIcon aria-hidden className="size-3.5 shrink-0" />
     </SharedTooltipTrigger>
   ) : null;
   const showPin =
@@ -2279,6 +2298,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 {machineIcon}
               </span>
             ) : null}
+            {multiline ? dictationIcon : null}
             {multiline ? draftIndicator : null}
             {title}
             {outline ? (
@@ -2297,6 +2317,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <FixedCells
                 machineNameColumn={props.machineNameVisible === true}
                 cells={[
+                  dictationIcon,
                   draftIndicator,
                   shows("issues") ? issueBadge : null,
                   shows("pullRequest") ? prBadge : null,
@@ -2529,6 +2550,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
+              {dictationIcon}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
