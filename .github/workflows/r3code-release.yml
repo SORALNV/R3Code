@@ -47,6 +47,9 @@ jobs:
       - name: Check R3Code core boundaries
         run: bash .github/scripts/check-r3code-core.sh
 
+      - name: Check R3Code UI features
+        run: bash .github/scripts/check-r3code-ui.sh
+
       - name: Decide release
         id: decide
         shell: bash
