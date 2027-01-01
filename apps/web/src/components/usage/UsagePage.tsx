@@ -90,6 +90,8 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
+import { UsagePeriodPicker } from "../r3code/UsagePeriodPicker";
+import { makeCustomUsageWindow } from "../r3code/usagePeriod";
 import { UsageAccessQuestion } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsageLoopInsights } from "./UsageLoopInsights";
@@ -205,14 +207,11 @@ export function UsagePage() {
     });
     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
   };
-  const [windowSelection, setWindowSelection] = useState(() => ({
-    days: preferences.windowDays,
-    window: makeWindow(
-      preferences.windowDays,
-      undefined,
-      preferences.windowDays === 1 ? "hour" : "day",
-    ),
-  }));
+  const { windowDays, customPeriod } = preferences;
+  const resolveWindow = () =>
+    (customPeriod && makeCustomUsageWindow(customPeriod)) ??
+    makeWindow(windowDays, undefined, windowDays === 1 ? "hour" : "day");
+  const [window, setWindow] = useState(resolveWindow);
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -223,8 +222,6 @@ export function UsagePage() {
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
-  const { days: windowDays, window } = windowSelection;
-  const isPast24Hours = windowDays === 1;
   const {
     merged: answeredUsage,
     environments,
@@ -266,11 +263,8 @@ export function UsagePage() {
   };
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
-    updatePreferences({ windowDays: days });
-    setWindowSelection({
-      days,
-      window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
-    });
+    updatePreferences({ windowDays: days, customPeriod: undefined });
+    setWindow(makeWindow(days, undefined, days === 1 ? "hour" : "day"));
   };
   const selectMetric = (nextMetric: UsageMetric) => {
     if (nextMetric === "limits") setLimitsNow(Date.now());
@@ -344,14 +338,14 @@ export function UsagePage() {
       });
       return;
     }
-    const nextWindow = makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
+    const nextWindow = resolveWindow();
     if (
       nextWindow.sinceDay !== window.sinceDay ||
       nextWindow.untilDay !== window.untilDay ||
       nextWindow.sinceTime !== window.sinceTime ||
       nextWindow.untilTime !== window.untilTime
     ) {
-      setWindowSelection({ days: windowDays, window: nextWindow });
+      setWindow(nextWindow);
     }
     refreshingRef.current = true;
     setIsRefreshing(true);
@@ -396,6 +390,16 @@ export function UsagePage() {
       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+  const customWindowControl = (
+    <UsagePeriodPicker
+      period={customPeriod}
+      window={window}
+      onSelect={(period, nextWindow) => {
+        updatePreferences({ customPeriod: period });
+        setWindow(nextWindow);
+      }}
+    />
+  );
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
@@ -440,7 +444,7 @@ export function UsagePage() {
           <ToggleGroup
             aria-label={gt`Usage period`}
             variant="segmented"
-            value={[String(windowDays)]}
+            value={customPeriod ? [] : [String(windowDays)]}
             onValueChange={(next) => {
               const value = next[0];
               if (value) selectWindow(Number(value));
@@ -453,6 +457,7 @@ export function UsagePage() {
             ))}
           </ToggleGroup>
         )}
+        {showingLimits ? null : customWindowControl}
         <ToggleGroup
           aria-label={gt`Usage metric`}
           variant="segmented"
@@ -481,14 +486,19 @@ export function UsagePage() {
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
-          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
+          <Select
+            value={customPeriod ? null : String(windowDays)}
+            onValueChange={(value) => selectWindow(Number(value))}
+          >
             <SelectTrigger
               aria-label={gt`Usage period`}
               size="compact"
               variant="ghost"
               className="w-auto min-w-0"
             >
-              <SelectValue>{windowOptionLabel && m(windowOptionLabel)}</SelectValue>
+              <SelectValue>
+                {customPeriod ? gt`Presets` : windowOptionLabel && m(windowOptionLabel)}
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {WINDOW_OPTIONS.map((option) => (
@@ -503,6 +513,7 @@ export function UsagePage() {
             </SelectPopup>
           </Select>
         )}
+        {showingLimits ? null : customWindowControl}
         <Select
           value={metric}
           onValueChange={(value) => {
