@@ -162,6 +162,7 @@ export function ThreadDetailsUsage({
       headingId="thread-details-usage-heading"
       title={gt`Usage limits`}
       showHeading={false}
+      nested
       data-thread-details-compact-rows={
         limits?.needsUsageAccess || rows.length === 0 ? true : undefined
       }
@@ -389,6 +390,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       headingId="thread-details-context-heading"
       title={gt`Context window`}
       showHeading={false}
+      nested
       data-thread-details-compact-rows
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">

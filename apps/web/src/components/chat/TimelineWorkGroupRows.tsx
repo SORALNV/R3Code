@@ -1,4 +1,6 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { ActivityLabel } from "../r3code/ActivityLabel";
 import {
   type WorkEntryIconName,
   toolGroupSummaryIconName,
@@ -519,12 +521,11 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const label = maskCredentials(
+  const status =
     (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-      row.label ??
-      liveAnswerPreview ??
-      gt`Thinking`,
-  );
+    row.label ??
+    liveAnswerPreview;
+  const label = maskCredentials(status ?? gt`Thinking`);
   const activity = (
     <LiveActivityRow
       label={label}
@@ -544,7 +545,18 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     />
   );
   const { groupId } = row;
-  if (groupId === undefined) return activity;
+  const activityLabel = (
+    <ActivityLabel
+      threadKey={ctx.threadRef ? scopedThreadKey(ctx.threadRef) : ""}
+      scope={groupId ?? "none"}
+      itemKey={status ?? "reasoning"}
+      thinking
+      turnStartedAt={row.createdAt}
+    >
+      {activity}
+    </ActivityLabel>
+  );
+  if (groupId === undefined) return activityLabel;
   return (
     <button
       type="button"
@@ -552,7 +564,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       aria-expanded={row.expanded === true}
       onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
     >
-      {activity}
+      {activityLabel}
     </button>
   );
 }
@@ -764,38 +776,45 @@ export function LiveWorkEntryTimelineRow({
           wrapLabel
         />
       ) : null}
-      <LiveActivityRow
-        label={
-          thoughtIsStatus ? (
-            row.active ? (
-              gt`Thinking`
+      <ActivityLabel
+        threadKey={ctx.threadRef ? scopedThreadKey(ctx.threadRef) : ""}
+        scope={row.groupId}
+        itemKey={row.entry.itemType === "reasoning" ? "reasoning" : row.entry.id}
+        thinking={row.entry.itemType === "reasoning"}
+      >
+        <LiveActivityRow
+          label={
+            thoughtIsStatus ? (
+              row.active ? (
+                gt`Thinking`
+              ) : (
+                gt`Thought`
+              )
+            ) : thoughtPreview !== null ? (
+              <ChatMarkdown
+                inline
+                text={maskCredentials(thoughtPreview)}
+                cwd={ctx.markdownCwd}
+                parseRawHtml={false}
+                extensions={
+                  row.active
+                    ? thoughtPreviewMarkdown(gt`Thinking`)
+                    : thoughtPreviewMarkdown(gt`Thought`)
+                }
+              />
+            ) : threadLabel ? (
+              <ThreadReadLabel label={threadLabel} linked={false} />
             ) : (
-              gt`Thought`
+              displayLabel
             )
-          ) : thoughtPreview !== null ? (
-            <ChatMarkdown
-              inline
-              text={maskCredentials(thoughtPreview)}
-              cwd={ctx.markdownCwd}
-              parseRawHtml={false}
-              extensions={
-                row.active
-                  ? thoughtPreviewMarkdown(gt`Thinking`)
-                  : thoughtPreviewMarkdown(gt`Thought`)
-              }
-            />
-          ) : threadLabel ? (
-            <ThreadReadLabel label={threadLabel} linked={false} />
-          ) : (
-            displayLabel
-          )
-        }
-        dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
-        iconName={workEntryIconName(row.entry)}
-        toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
-        failed={failed}
-        active={row.active}
-      />
+          }
+          dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
+          iconName={workEntryIconName(row.entry)}
+          toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
+          failed={failed}
+          active={row.active}
+        />
+      </ActivityLabel>
     </button>
   );
 }

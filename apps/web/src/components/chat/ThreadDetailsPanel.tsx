@@ -8,11 +8,17 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
-import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
+import {
+  type EnvMode,
+  type EnvironmentOption,
+  resolveCurrentWorkspaceLabel,
+  resolveEnvModeLabel,
+  resolveLockedWorkspaceLabel,
+} from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
@@ -36,6 +42,7 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+import { contextUsedPercent } from "../r3code/threadDetailsSections.logic";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -110,6 +117,7 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 );
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  const gt = useGT();
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -219,7 +227,30 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             (visible.gitActions || (showChanges && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories: offersGit && density !== "essential" && visible.repositories,
+          context: visible.context && props.usage.contextWindow !== null,
         };
+        const effectiveEnvMode = props.offersWorkspaceModes ? props.envMode : "local";
+        const workspaceLabel = props.forceNewWorktree
+          ? resolveEnvModeLabel("worktree")
+          : props.envLocked
+            ? resolveLockedWorkspaceLabel(props.worktreePath, effectiveEnvMode)
+            : effectiveEnvMode === "worktree"
+              ? resolveEnvModeLabel("worktree")
+              : resolveCurrentWorkspaceLabel(props.worktreePath);
+        const environmentLabel =
+          props.autoEnvironmentLabel ??
+          props.availableEnvironments.find((entry) => entry.environmentId === props.environmentId)
+            ?.label ??
+          null;
+        const environmentSummary =
+          [environmentLabel, workspaceLabel]
+            .filter((part): part is string => part !== null && part !== "")
+            .join(" · ") || null;
+        const used = contextUsedPercent(props.usage.contextWindow?.usedPercentage ?? null);
+        const usageSummary =
+          show.context && used !== null
+            ? gt`Context: ${{ used }}% used`
+            : (props.usage.model ?? gt`Usage limits`);
         const runContextProps = {
           layout: "panel",
           availableEnvironments: props.availableEnvironments,
@@ -361,7 +392,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             <div className="group/details-items">
-              <ThreadDetailsBlocks order={order} blocks={blocks} />
+              <ThreadDetailsBlocks
+                order={order}
+                blocks={blocks}
+                summaries={{ environment: environmentSummary, usage: usageSummary }}
+              />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
                   `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon. */}
