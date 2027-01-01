@@ -5754,7 +5754,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 </DeferredComposerCommandMenuLayer>
               )}
 
-              <div className="contents" inert={speechInput.freezesEditor || undefined}>
+              <div
+                className="contents"
+                data-chat-composer-attachments="true"
+                inert={speechInput.freezesEditor || undefined}
+              >
                 {!isComposerCollapsedMobile && queuedTiles && queuedTiles.length > 0 && (
                   <ComposerQueuedAttachmentRow
                     attachments={queuedTiles}
@@ -5768,6 +5772,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
 
               <div
+                data-chat-composer-editor-row="true"
                 className={cn(
                   "relative transition-opacity duration-150",
                   composerSendHeld && "opacity-65",
