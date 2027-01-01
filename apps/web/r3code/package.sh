@@ -52,7 +52,7 @@ add CFBundleDisplayName R3Code
 add CFBundleExecutable R3Code
 add CFBundlePackageType APPL
 add CFBundleIconFile R3Code.icns
-add CFBundleVersion 38
+add CFBundleVersion 39
 version=$(plutil -extract version raw tauri.conf.json)
 add CFBundleShortVersionString "$version"
 add LSMinimumSystemVersion "$MACOSX_DEPLOYMENT_TARGET"
