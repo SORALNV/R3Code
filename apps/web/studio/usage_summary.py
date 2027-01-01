@@ -56,18 +56,6 @@ def _day_bounds_ms(since_day, until_day, tz):
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
-def _vibe_session_model(session_dir):
-    summary_path = session_dir / "listing-summary.json"
-    try:
-        data = json.loads(summary_path.read_text(encoding="utf-8"))
-        model = ((data.get("entry") or {}).get("metadata") or {}).get("active_model")
-        if isinstance(model, str) and model.strip():
-            return model.strip()
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
-    return "mistral-vibe"
-
-
 def _parse_vibe_journal(path):
     """Returns list of (stamp_ms, uncached_in, cached_in, out_tok)."""
     records = []
@@ -109,6 +97,106 @@ def _parse_vibe_journal(path):
         out_tok = max(0, int(usage.get("output_tokens") or 0))
         if uncached_tok or cached_tok or out_tok:
             records.append((stamp_ms, uncached_tok, cached_tok, out_tok))
+    return records
+
+
+def _load_vibe_sessions(vibe_dir):
+    """Session metadata keyed by directory name, including cumulative tokenUsage."""
+    sessions = {}
+    for session_dir in vibe_dir.iterdir():
+        if not session_dir.is_dir():
+            continue
+        try:
+            entry = json.loads(
+                (session_dir / "listing-summary.json").read_text(encoding="utf-8")
+            ).get("entry") or {}
+        except (OSError, ValueError, TypeError, AttributeError):
+            entry = {}
+        metadata = entry.get("metadata") or {}
+        session = entry.get("session") or {}
+        sessions[session_dir.name] = {
+            "model": metadata.get("active_model"),
+            "parent": metadata.get("parent_session_id"),
+            "usage": session.get("tokenUsage") or {},
+            "createdAt": session.get("createdAt"),
+            "updatedAt": session.get("updatedAt"),
+        }
+    return sessions
+
+
+def _vibe_model(sessions, session_id):
+    seen = set()
+    current = session_id
+    while isinstance(current, str) and current and current not in seen:
+        seen.add(current)
+        meta = sessions.get(current)
+        if not meta:
+            break
+        model = meta.get("model")
+        if isinstance(model, str) and model.strip():
+            return model.strip()
+        current = meta.get("parent")
+    return "mistral-vibe"
+
+
+def _vibe_missing_records(meta, parsed):
+    """Reconstruct usage whose journal segments Vibe already pruned.
+
+    Vibe keeps cumulative session.tokenUsage in listing-summary.json while
+    deleting old journal segments. The missing tokens are spread across the
+    session's span before the earliest remaining journal record so hourly and
+    daily windows keep their shape.
+    """
+    usage = meta.get("usage") if isinstance(meta, dict) else None
+    if not isinstance(usage, dict):
+        return []
+    try:
+        input_tok = max(0, int(usage.get("inputTokens") or 0))
+        cached_tok = min(input_tok, max(0, int(usage.get("cachedInputTokens") or 0)))
+        out_tok = max(0, int(usage.get("outputTokens") or 0))
+    except (TypeError, ValueError):
+        return []
+    parsed_totals = (
+        sum(record[1] for record in parsed),
+        sum(record[2] for record in parsed),
+        sum(record[3] for record in parsed),
+    )
+    missing = [
+        max(0, summary - current)
+        for summary, current in zip((input_tok - cached_tok, cached_tok, out_tok), parsed_totals)
+    ]
+    if not any(missing):
+        return []
+    end = meta.get("updatedAt")
+    stamps = [record[0] for record in parsed if isinstance(record[0], (int, float))]
+    if stamps:
+        end = min(end, min(stamps)) if isinstance(end, (int, float)) else min(stamps)
+    start = meta.get("createdAt")
+    if not isinstance(start, (int, float)) or start <= 0:
+        start = end
+    if not isinstance(end, (int, float)) or end <= 0:
+        return []
+    start, end = max(0, int(start)), int(end)
+    if end <= start:
+        return [(end, missing[0], missing[1], missing[2])]
+    duration = end - start
+    chunks = min(max(1, (duration + HOUR_MS - 1) // HOUR_MS), 744)
+    records = []
+    allocated = [0, 0, 0]
+    for index in range(chunks):
+        segment_start = start + (duration * index) // chunks
+        segment_end = start + (duration * (index + 1)) // chunks
+        if segment_end <= segment_start:
+            continue
+        values = []
+        for token_index in range(3):
+            target = (missing[token_index] * (index + 1)) // chunks
+            values.append(target - allocated[token_index])
+            allocated[token_index] = target
+        if any(values):
+            records.append(
+                ((segment_start + segment_end) // 2, values[0], values[1], values[2])
+            )
     return records
 
 
@@ -410,11 +498,15 @@ def summarize(
     # 1. Mistral Vibe
     if vibe_dir.exists():
         source_path = str(vibe_dir.resolve())
+        sessions = _load_vibe_sessions(vibe_dir)
         for session_dir in vibe_dir.iterdir():
             journal_dir = session_dir / "journal"
             if not journal_dir.is_dir():
                 continue
-            model = None
+            sid = session_dir.name
+            meta = sessions.get(sid) or {}
+            model = _vibe_model(sessions, sid)
+            recs = []
             for path in journal_dir.glob("*.jsonl"):
                 try:
                     st = path.stat()
@@ -424,18 +516,17 @@ def summarize(
                     continue
                 vibe_files += 1
                 try:
-                    recs = _cached(path, _parse_vibe_journal)
+                    recs.extend(_cached(path, _parse_vibe_journal))
                 except OSError:
                     continue
-                if not recs:
-                    continue
-                if model is None:
-                    model = _vibe_session_model(session_dir)
-                sid = session_dir.name
-                for stamp_ms, u_in, c_in, out_tok in recs:
-                    add_record(
-                        "mistralVibe", source_path, sid, stamp_ms, model, u_in, c_in, out_tok
-                    )
+            for stamp_ms, u_in, c_in, out_tok in recs:
+                add_record(
+                    "mistralVibe", source_path, sid, stamp_ms, model, u_in, c_in, out_tok
+                )
+            for stamp_ms, u_in, c_in, out_tok in _vibe_missing_records(meta, recs):
+                add_record(
+                    "mistralVibe", source_path, sid, stamp_ms, model, u_in, c_in, out_tok
+                )
 
     # 2. Fireworks Nexus (DeepSeek Harness sessions routed to Fireworks)
     if dsh_dir.exists():

@@ -46,15 +46,15 @@ python3 access.py audit
 - 実行中の親・子エージェント、未解決の承認・入力要求、直近24時間の失敗、実行中の連続ツール失敗3件を表示します。新規アラートはホストの macOS に通知します。ブラウザ側はページを開いて許可した場合のみ通知します。OS の設定やバックグラウンド制限により遅延・抑制される場合があります。
 - 横断検索は公式DBに残る会話・ツール入出力から最大50件を返します。検索結果には機密情報が含まれ得ます。画面共有時はご注意ください。
 
-| ハーネス         | 参照する記録                                                          | 出力中の速度                                            | コンテキスト内訳（`/context`）                             |
-| ---------------- | --------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
-| Claude           | `~/.t3/userdata/logs/provider/`、`~/.claude/projects/`                | あり。T3 のログが消えた古いターンは出力までの待ちが不明 | あり（System / Tools / MCP / Skills・指示 / Hooks / 圧縮） |
-| OpenCode         | `~/.local/share/opencode/opencode.db`                                 | あり                                                    | クライアント推定にフォールバック                           |
-| Antigravity      | `~/.t3/userdata/providers/antigravity/` または `~/.gemini/` の会話 DB | あり。一度にまとめて届いた応答は除外                    | クライアント推定にフォールバック                           |
-| DeepSeek Harness | `~/.dsh/sessions/`                                                    | あり                                                    | あり（System / Tools / MCP）                               |
-| Codex            | `~/.codex/sessions/`、`~/.codex/archived_sessions/`                   | なし（トークン数のみ）                                  | あり（System / Tools / MCP / 指示 / 圧縮）                 |
-| Mistral Vibe     | `~/.vibe/logs/session/unified/`                                       | なし（トークン数のみ）。Vibe が消した古い記録は対象外   | クライアント推定にフォールバック                           |
-| Pi               | `~/.pi/agent/sessions/`                                               | なし（トークン数のみ）。実際のセッションでは未確認      | クライアント推定にフォールバック                           |
+| ハーネス         | 参照する記録                                                          | 出力中の速度                                                                                                                               | コンテキスト内訳（`/context`）                             |
+| ---------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Claude           | `~/.t3/userdata/logs/provider/`、`~/.claude/projects/`                | あり。T3 のログが消えた古いターンは出力までの待ちが不明                                                                                    | あり（System / Tools / MCP / Skills・指示 / Hooks / 圧縮） |
+| OpenCode         | `~/.local/share/opencode/opencode.db`                                 | あり                                                                                                                                       | クライアント推定にフォールバック                           |
+| Antigravity      | `~/.t3/userdata/providers/antigravity/` または `~/.gemini/` の会話 DB | あり。一度にまとめて届いた応答は除外                                                                                                       | クライアント推定にフォールバック                           |
+| DeepSeek Harness | `~/.dsh/sessions/`                                                    | あり                                                                                                                                       | あり（System / Tools / MCP）                               |
+| Codex            | `~/.codex/sessions/`、`~/.codex/archived_sessions/`                   | なし（トークン数のみ）                                                                                                                     | あり（System / Tools / MCP / 指示 / 圧縮）                 |
+| Mistral Vibe     | `~/.vibe/logs/session/unified/`                                       | なし（トークン数のみ）。Vibe が削除した古い journal 分は `listing-summary.json` の累計 `tokenUsage` から補完（時刻はセッション期間に按分） | クライアント推定にフォールバック                           |
+| Pi               | `~/.pi/agent/sessions/`                                               | なし（トークン数のみ）。実際のセッションでは未確認                                                                                         | クライアント推定にフォールバック                           |
 
 これらは各ハーネスの内部形式なので、更新で変わると該当するハーネスだけ従来の概算に戻ります。Python 3.13 以前では DeepSeek Harness と圧縮された Codex の記録を読むために `zstd` コマンドも必要です。
 

@@ -172,6 +172,125 @@ class UsageSummaryTest(unittest.TestCase):
             )
             self.assertEqual(by_provider["fireworksNexus"]["records"], 1)
 
+    def test_restores_pruned_vibe_journal_usage_and_inherits_parent_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            t_ms = 1798680600000
+            vibe = root / "vibe"
+
+            def write_session(name, summary, usage):
+                session_dir = vibe / name
+                (session_dir / "journal").mkdir(parents=True)
+                (session_dir / "listing-summary.json").write_text(
+                    json.dumps({"entry": summary}), encoding="utf-8"
+                )
+                lines = []
+                for stamp_ms, inp, cached, out in usage:
+                    lines.extend(
+                        [
+                            json.dumps(
+                                {
+                                    "type": "core_input",
+                                    "payload": {
+                                        "input": {
+                                            "determinism": {"time_unix_ms": stamp_ms},
+                                            "command": {
+                                                "type": "completion_succeeded",
+                                                "action_id": f"a-{stamp_ms}",
+                                            },
+                                        }
+                                    },
+                                }
+                            ),
+                            json.dumps(
+                                {
+                                    "type": "action_result",
+                                    "payload": {
+                                        "action_id": f"a-{stamp_ms}",
+                                        "result": {
+                                            "type": "completion_succeeded",
+                                            "result": {
+                                                "usage": {
+                                                    "input_tokens": inp,
+                                                    "cached_input_tokens": cached,
+                                                    "output_tokens": out,
+                                                }
+                                            },
+                                        },
+                                    },
+                                }
+                            ),
+                        ]
+                    )
+                (session_dir / "journal" / "0001.jsonl").write_text(
+                    "\n".join(lines) + "\n", encoding="utf-8"
+                )
+
+            write_session(
+                "parent-1",
+                {
+                    "metadata": {"active_model": "zai-glm-5-3"},
+                    "session": {
+                        "createdAt": t_ms - 3_600_000,
+                        "updatedAt": t_ms,
+                        "tokenUsage": {
+                            "inputTokens": 10000,
+                            "cachedInputTokens": 8000,
+                            "outputTokens": 500,
+                        },
+                    },
+                },
+                [(t_ms, 1000, 800, 200)],
+            )
+            write_session(
+                "child-1",
+                {
+                    "metadata": {"active_model": None, "parent_session_id": "parent-1"},
+                    "session": {
+                        "createdAt": t_ms - 60_000,
+                        "updatedAt": t_ms,
+                        "tokenUsage": {
+                            "inputTokens": 5000,
+                            "cachedInputTokens": 4000,
+                            "outputTokens": 100,
+                        },
+                    },
+                },
+                [(t_ms, 5000, 4000, 100)],
+            )
+            summary = usage_summary.summarize(
+                env_id="env-1",
+                since_day="2026-12-31",
+                until_day="2026-12-31",
+                time_zone="Asia/Tokyo",
+                resolution="day",
+                vibe_root=vibe,
+                dsh_root=root / "dsh",
+                rates_override={
+                    "mistral/zai-glm-5-3": {
+                        "input_cost_per_token": 1e-6,
+                        "cache_read_input_token_cost": 1e-7,
+                        "output_cost_per_token": 2e-6,
+                    }
+                },
+            )
+            buckets = [b for b in summary["buckets"] if b["provider"] == "mistralVibe"]
+            self.assertEqual(len(buckets), 1)
+            bucket = buckets[0]
+            self.assertEqual(bucket["model"], "zai-glm-5-3")
+            self.assertEqual(
+                bucket["totals"],
+                {
+                    "uncachedInputTokens": 3000,
+                    "cachedInputTokens": 12000,
+                    "cacheCreationTokens": 0,
+                    "outputTokens": 600,
+                    "reasoningTokens": 0,
+                },
+            )
+            self.assertEqual(bucket["costSource"], "modelPriced")
+            self.assertAlmostEqual(bucket["costUsd"], 0.0054, places=6)
+
     def test_prices_prefixed_litellm_models_and_settings_overrides(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

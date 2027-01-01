@@ -13,6 +13,7 @@ stable. The T3 engine is never modified.
 | Context input graph includes provider turns without reported usage  | `apps/web/src/components/harness/contextModel.ts`               | `turnInputSeries`                               |
 | Studio usage summary merges Fireworks Nexus sessions                | `apps/web/studio/usage_summary.py`                              | `_parse_dsh_fireworks`                          |
 | Studio prices Mistral Vibe and Fireworks Nexus models               | `apps/web/studio/usage_summary.py`                              | `_RATE_PREFIXES`                                |
+| Studio restores Mistral Vibe usage from pruned journal segments     | `apps/web/studio/usage_summary.py`                              | `_vibe_missing_records`                         |
 | Sidebar keeps the analysis and settings chat launchers              | `apps/web/src/components/Sidebar.tsx`                           | `<AnalyticsLauncher thread={routeThreadRef} />` |
 | Bar chart legend keeps a fixed slot per part                        | `apps/web/src/components/harness/ContextView.tsx`               | `legendSlotNames`                               |
 | One-line composer that grows only for multiline or images           | `apps/web/src/components/chat/ChatComposer.tsx`                 | `data-simple-composer`                          |
