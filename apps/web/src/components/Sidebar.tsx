@@ -55,6 +55,10 @@ import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
   pinnedThreadsByGroup,
@@ -235,6 +239,7 @@ import {
   useSnoozeWakeClock,
   threadShortcutContext,
   useThreadJumpHintsVisible,
+  resolveThreadLastVisitedAt,
   type SidebarListItem,
   type SidebarSection,
 } from "./Sidebar.logic";
@@ -255,6 +260,22 @@ import {
   type SidebarRouteReveal,
   useActiveRowReveal,
 } from "./sidebar/routeReveal";
+import {
+  InboxProjectsSwitch,
+  InboxSectionTitle,
+  MachineCloudsMenu,
+  useChosenMachineColors,
+  useCollapsedSections,
+  useMachineNames,
+} from "./r3code/InboxDisplay";
+import {
+  awaitsResponse,
+  groupInboxSections,
+  INBOX_SECTIONS,
+  machineColors,
+  type SectionInbox,
+} from "./r3code/inboxDisplay.logic";
+import { ArchiveCompleted } from "./r3code/ArchiveCompleted";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -534,6 +555,43 @@ function routeThreadOnly(
   return routeThread === undefined ? EMPTY_THREADS : [routeThread];
 }
 
+/** What needs an answer first, then what finished unread, then the rest. */
+function useInboxSections(
+  threads: readonly EnvironmentThreadShell[],
+  routeThreadKey: string | null,
+  enabled: boolean,
+) {
+  const lastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
+  const sectionOf = (thread: EnvironmentThreadShell): SectionInbox => {
+    const visited = {
+      ...thread,
+      lastVisitedAt: resolveThreadLastVisitedAt(
+        thread.lastVisitedAt,
+        lastVisitedAtById[threadShellKey(thread)],
+      ),
+    };
+    const status = resolveThreadListRowStatus(visited);
+    if (awaitsResponse(thread) || status === "failed" || status === "request") return "needsYou";
+    return hasUnseenCompletion(visited) ? "done" : "read";
+  };
+  // Reading a finished thread keeps it in place until another one opens.
+  const [opened, setOpened] = useState<{ key: string | null; section: SectionInbox | null }>({
+    key: null,
+    section: null,
+  });
+  if (enabled && opened.key !== routeThreadKey) {
+    const thread = threads.find((thread) => threadShellKey(thread) === routeThreadKey);
+    setOpened({ key: routeThreadKey, section: thread ? sectionOf(thread) : null });
+  }
+  if (!enabled) return null;
+  return groupInboxSections(threads, (thread) => {
+    const section = sectionOf(thread);
+    return section === "read" && opened.section === "done" && threadShellKey(thread) === opened.key
+      ? "done"
+      : section;
+  });
+}
+
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
@@ -585,7 +643,7 @@ function useSidebarThreads(input: {
   );
   const [workingShelfExpanded, setWorkingShelfExpanded] = useLocalStorage(
     WORKING_SHELF_EXPANDED_KEY,
-    false,
+    true,
     Schema.Boolean,
   );
   // Shared with the old per-project sidebar, so folders keep their open state.
@@ -616,8 +674,25 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
+  const sectionsInbox = useInboxSections(
+    partition.activeThreads,
+    routeRowThreadKey,
+    folderGroups === null,
+  );
+  const activeThreads = sectionsInbox?.flatMap(({ threads }) => threads) ?? partition.activeThreads;
+  const [collapsedSections, toggleSection] = useCollapsedSections();
+  const sectionByThread = new Map<string, string>(
+    [{ id: "pinned", threads: pinnedThreads }, ...(sectionsInbox ?? [])].flatMap(
+      ({ id, threads }) => threads.map((thread) => [threadShellKey(thread), id] as const),
+    ),
+  );
+  // A folded section keeps the open thread's row, like T3's own shelves.
+  const collapsedKeys: ReadonlySet<string> = new Set(
+    [...sectionByThread]
+      .filter(([key, id]) => key !== routeRowThreadKey && collapsedSections.includes(id))
+      .map(([key]) => key),
+  );
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -699,6 +774,12 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    activeThreads,
+    sectionsInbox,
+    sectionByThread,
+    collapsedSections,
+    toggleSection,
+    collapsedKeys,
     workingShelfEnabled,
     threads,
     searchableThreads:
@@ -741,7 +822,7 @@ function useSidebarThreads(input: {
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
-    orderedThreadKeys: orderedThreads.map(threadShellKey),
+    orderedThreadKeys: orderedThreads.map(threadShellKey).filter((key) => !collapsedKeys.has(key)),
     threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
@@ -1484,6 +1565,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
+    sectionsInbox,
+    sectionByThread,
+    collapsedSections,
+    toggleSection,
+    collapsedKeys,
     workingThreads,
     snoozedThreads,
     settledThreads,
@@ -2641,6 +2727,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
+    `${collapsedSections}`,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
@@ -3785,6 +3872,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
+  const [chosenMachineColors] = useChosenMachineColors();
+  const [machineNames] = useMachineNames();
+  const otherMachines = [...environmentLabelById]
+    .filter(([id]) => id !== primaryEnvironmentId)
+    .map(([id, name]) => ({ id, name }));
+  const otherMachineIds = otherMachines.map(({ id }) => id);
+  const machineKind =
+    otherMachines.length > 0
+      ? primaryEnvironmentId !== null
+        ? (environmentMachineById.get(primaryEnvironmentId) ?? "laptop")
+        : "laptop"
+      : undefined;
+  const machineColorById = machineColors(otherMachineIds, chosenMachineColors);
+
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
@@ -3838,6 +3939,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onToggleProjectScopeKey={toggleProjectScopeKey}
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
+                  machineCloudsMenu={
+                    <MachineCloudsMenu machines={otherMachines} colors={machineColorById} />
+                  }
                 />
               }
               onNewThread={handleNewThreadClick}
@@ -3887,6 +3991,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </SharedTooltipTrigger>
               </div>
             ) : null}
+            {projects.length > 0 && !isSearchingThreads ? <InboxProjectsSwitch /> : null}
           </SidebarGroup>
         }
       >
@@ -4089,7 +4194,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ? "folder-multiline"
                             : "folder"
                           : isCard
-                            ? "card"
+                            ? "inbox"
                             : "slim";
                       return (
                         <MemoSortableThreadRow
@@ -4117,6 +4222,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           groupTint={
                             groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                           }
+                          otherMachineIds={otherMachineIds}
+                          chosenMachineColors={chosenMachineColors}
+                          machineNameVisible={machineNames && otherMachines.length > 0}
+                          machineKind={machineKind}
                           layout={rowLayout}
                           section={section}
                           navigationParent={
@@ -4217,10 +4326,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onFileDropDraft={handleFileDrop}
                       />,
                     ];
+                    let currentSection: string | undefined;
                     for (const item of sidebarListItems) {
+                      if (item.kind !== "marker" && item.section === "active") {
+                        const first =
+                          item.kind === "group"
+                            ? groupOutlines.get(item.key)?.members[0]
+                            : threadByKey.get(item.key);
+                        const section = first && sectionByThread.get(threadShellKey(first));
+                        if (section && section !== currentSection) {
+                          currentSection = section;
+                          items.push(
+                            <InboxSectionTitle
+                              key={`inbox-section-${section}`}
+                              id={section}
+                              collapsed={collapsedSections.includes(section)}
+                              onToggle={() => toggleSection(section)}
+                              title={messages(
+                                INBOX_SECTIONS.find(({ id }) => id === section)!.title,
+                              )}
+                              count={
+                                sectionsInbox?.find(({ id }) => id === section)?.threads.length ?? 0
+                              }
+                            />,
+                          );
+                        }
+                      }
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
                         if (!outline) continue;
+                        if (
+                          outline.members.every((member) =>
+                            collapsedKeys.has(threadShellKey(member)),
+                          )
+                        )
+                          continue;
                         const pinTargets = groupPinTargets(outline);
                         items.push(
                           <SidebarThreadGroup
@@ -4305,7 +4445,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
-                        if (!item.hidden)
+                        if (!item.hidden && !collapsedKeys.has(item.key))
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
                       }
@@ -4367,6 +4507,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       switch (item.marker) {
                         case "pinned-header":
+                          if (pinnedThreads.length > 0)
+                            items.push(
+                              <InboxSectionTitle
+                                key="inbox-section-pinned"
+                                id="pinned"
+                                collapsed={collapsedSections.includes("pinned")}
+                                onToggle={() => toggleSection("pinned")}
+                                title={gt({ context: "sidebar section" })`Pinned`}
+                                count={pinnedThreads.length}
+                              />,
+                            );
                           items.push(
                             <SidebarDragBoundary
                               key="pinned-header"
@@ -4411,7 +4562,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="working-shelf-header"
                               marker="working-header"
-                              className="mt-auto"
                               label={gt({ context: "sidebar section" })`Working`}
                               count={workingThreads.length}
                               toggle={{
@@ -4426,7 +4576,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                              className="mt-auto"
                               label={gt({ context: "sidebar section" })`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
@@ -4442,7 +4592,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                snoozedThreads.length === 0 && "mt-auto",
+                                settledCount === 0 && from === null && "invisible",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
@@ -4452,6 +4603,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 expanded: settledShelfExpanded,
                                 onToggle: toggleSettledShelf,
                               }}
+                              action={<ArchiveCompleted threads={settledThreads} />}
                             />,
                           );
                           break;
