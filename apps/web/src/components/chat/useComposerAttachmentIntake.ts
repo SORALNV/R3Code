@@ -10,6 +10,7 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts/chatAttachment";
 import {
+  collectInlineContextIds,
   type ComposerContextReference,
   stripInlineContextReferences,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
@@ -736,7 +737,12 @@ export function useComposerAttachmentIntake(input: {
         changeQuestionAttachmentPreparation(questionAttachmentTarget, -1);
       return;
     }
+    const image = composerImagesRef.current.find((candidate) => candidate.id === imageId);
+    const referenced = collectInlineContextIds(promptRef.current).includes(
+      image ? imageContextReference(image).contextId : "",
+    );
     removeComposerImageFromDraft(imageId);
+    if (referenced) composerEditorRef.current?.focus();
   };
 
   const foldPastedText = (

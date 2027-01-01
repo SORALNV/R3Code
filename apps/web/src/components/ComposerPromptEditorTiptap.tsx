@@ -198,6 +198,7 @@ import {
 } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
 import type { ComposerDraftContextRecords } from "./composerContextPresentation";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { onlyHasImages } from "~/lib/composerContextRecords";
 
 export interface ComposerPromptEditorHandle {
   focus: () => void;
@@ -2816,7 +2817,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
+            {isEmpty && onlyHasImages(contextRecords) && placeholder ? (
               <div
                 dir="auto"
                 className={cn(

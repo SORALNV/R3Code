@@ -1278,9 +1278,9 @@ describe("deriveMessagesTimelineRows", () => {
         turnDiffSummaries: [],
         supportsConversationRollback: false,
       });
-      return rows.flatMap((row, index) =>
-        row.kind === "viewed-images"
-          ? [{ after: rows[index - 1]?.kind, paths: row.images.map(({ path }) => path) }]
+      return rows.flatMap((row) =>
+        row.viewedImages
+          ? [{ after: row.kind, paths: row.viewedImages.map(({ path }) => path) }]
           : [],
       );
     };

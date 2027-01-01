@@ -547,6 +547,11 @@ export function imageContextReference(image: ComposerImageAttachment): ComposerC
   };
 }
 
+/** Images have their own thumbnail: they do not fill the text, so the placeholder stays. */
+export function onlyHasImages(records: ReadonlyMap<string, { readonly kind: string }>): boolean {
+  return [...records.values()].every((record) => record.kind === "image");
+}
+
 export function fileContextReference(file: ComposerFileAttachment): ComposerContextReference {
   return {
     kind: "file",

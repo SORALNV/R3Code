@@ -172,6 +172,18 @@ import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import {
+  arrangeSlashMenu,
+  BACK_ITEM_ID,
+  INITIAL_SKILL_USAGE,
+  recordSkillUsage,
+  SKILL_USAGE_STORAGE_KEY,
+  SkillUsage,
+  type SlashMenuItem,
+  type SlashMenuSection,
+} from "../r3code/menuSlash.logic";
+import { MenuSlashLabel } from "../r3code/MenuSlashLabel";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type QueuedAttachmentContextBinding,
@@ -256,6 +268,7 @@ import {
 import {
   attachmentContextRecord,
   copyableAttachmentContextRecord,
+  onlyHasImages,
   previewAnnotationContextId,
   previewAnnotationContextRecord,
   reviewCommentContextId,
@@ -321,11 +334,20 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  BuildingIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  PlayIcon,
+  ReplyIcon,
+} from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
+import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
+import { usePortalContainer } from "../ui/portal-container";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
@@ -750,9 +772,54 @@ function createComposerCitationVoiceDraft(input: {
   };
 }
 
+const SLASH_MENU_FLOATING_GAP_PX = 8;
+const SLASH_MENU_FLOATING_WIDTH_PX = 350;
+// Align the menu row text, not the card edge, with the `/`.
+const SLASH_MENU_FLOATING_TEXT_INSET_PX = 16;
+
+type SlashMenuFloatingPosition = {
+  readonly bottom: number;
+  readonly left: number;
+  readonly maxHeight: number;
+  readonly width: number;
+};
+
+function slashMenuCaretRect(
+  view: Window,
+  composer: HTMLElement,
+  queryLength: number,
+): DOMRect | null {
+  const selection = view.getSelection();
+  const focus = selection?.focusNode;
+  if (!selection || !focus || !composer.contains(focus)) return null;
+  if (focus.nodeType !== Node.TEXT_NODE) return null;
+  const start = selection.focusOffset - queryLength - 1;
+  if (start < 0) return null;
+  const range = view.document.createRange();
+  range.setStart(focus, start);
+  range.setEnd(focus, start + 1);
+  const rect = range.getBoundingClientRect();
+  return rect.height > 0 ? rect : null;
+}
+
+function nextSlashMenuIndex(
+  items: ReadonlyArray<{ readonly id: string }>,
+  activeItemId: string | null,
+  key: "ArrowDown" | "ArrowUp",
+): number {
+  const count = items.length;
+  if (count === 0) return -1;
+  const firstIndex = items[0]?.id === BACK_ITEM_ID && count > 1 ? 1 : 0;
+  if (activeItemId === null) return key === "ArrowUp" ? count - 1 : firstIndex;
+  const index = items.findIndex((item) => item.id === activeItemId);
+  if (index < 0) return key === "ArrowUp" ? count - 1 : firstIndex;
+  return (index + (key === "ArrowDown" ? 1 : -1) + count) % count;
+}
+
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   const gt = useGT();
   const m = useMessages();
+  const portalContainer = usePortalContainer();
   const {
     composerDraftTarget,
     environmentId,
@@ -1466,8 +1533,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [composerSubmissionError, setComposerSubmissionError] = useState<string | null>(null);
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
+  const [slashMenuPosition, setSlashMenuPosition] = useState<SlashMenuFloatingPosition | null>(
+    null,
+  );
   const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
   const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
+  const wantsStackedComposer =
+    hasMultilinePrompt ||
+    composerImages.length > 0 ||
+    // On paste: waiting for compression to finish would move the input twice.
+    preparingComposerImages.length > 0;
+  // Stay stacked until the input is empty: otherwise the regained width wraps the text back
+  // onto one line, then it expands again.
+  const [keepsStackedComposer, setKeepsStackedComposer] = useState(false);
+  if (wantsStackedComposer && !keepsStackedComposer) setKeepsStackedComposer(true);
+  if (!wantsStackedComposer && keepsStackedComposer && prompt === "")
+    setKeepsStackedComposer(false);
+  const isComposerStacked = keepsStackedComposer;
   // A pending question stays expanded: its card moves into the banner dock,
   // so collapsing would leave the surface empty and squashed beneath it.
   const isComposerCollapsedMobile =
@@ -1489,6 +1571,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerSelectLockRef = useRef(false);
   const composerMenuItemsRef = useRef<ComposerCommandItem[]>([]);
   const activeComposerMenuItemRef = useRef<ComposerCommandItem | null>(null);
+  const slashMenuListRef = useRef<HTMLDivElement>(null);
   const composerBlurFrameRef = useRef<number | null>(null);
   const mobileComposerExpandFrameRef = useRef<number | null>(null);
   const mobileComposerExpandReleaseFrameRef = useRef<number | null>(null);
@@ -1582,6 +1665,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const [slashSection, setSlashSection] = useState<SlashMenuSection | null>(null);
+  if (slashSection !== null && composerTrigger?.kind !== "slash-command") setSlashSection(null);
+  const [usageSkills, setUsageSkills] = useLocalStorage(
+    SKILL_USAGE_STORAGE_KEY,
+    INITIAL_SKILL_USAGE,
+    SkillUsage,
+  );
+  const [slashMenuNow] = useState(() => Date.now());
   const {
     items: composerMenuItems,
     settledTrigger: settledComposerTrigger,
@@ -1622,24 +1713,64 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       settleComposerTrigger(composerTrigger, settledComposerTrigger);
     }
   });
-  const composerMenuOpen = isComposerMenuShown(composerTrigger, composerMenuItems.length);
+  const slashMenuQuery = composerTrigger?.query.trim() ?? "";
+  const slashGroups =
+    composerTrigger?.kind === "slash-command"
+      ? arrangeSlashMenu(
+          m,
+          composerMenuItems,
+          usageSkills,
+          slashSection,
+          slashMenuNow,
+          slashMenuQuery.toLowerCase(),
+        )
+      : [];
+  const slashMenuItems = slashGroups.flatMap((group) => group.items);
+  const menuItems: ReadonlyArray<SlashMenuItem> =
+    composerTrigger?.kind === "slash-command" ? slashMenuItems : composerMenuItems;
+  const composerMenuOpen = isComposerMenuShown(composerTrigger, menuItems.length);
   const composerMenuSearchKey = composerTrigger
     ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
     : null;
-  const activeComposerMenuItemId = resolveComposerMenuActiveItemId({
-    items: composerMenuItems,
-    highlightedItemId: composerHighlightedItemId,
-    currentSearchKey: composerMenuSearchKey,
-    highlightedSearchKey: composerHighlightedSearchKey,
-  });
+  const activeComposerMenuItemId =
+    composerTrigger?.kind === "slash-command"
+      ? composerHighlightedSearchKey === composerMenuSearchKey &&
+        composerHighlightedItemId !== null &&
+        slashMenuItems.some((item) => item.id === composerHighlightedItemId)
+        ? composerHighlightedItemId
+        : null
+      : resolveComposerMenuActiveItemId({
+          items: composerMenuItems,
+          highlightedItemId: composerHighlightedItemId,
+          currentSearchKey: composerMenuSearchKey,
+          highlightedSearchKey: composerHighlightedSearchKey,
+        });
   const activeComposerMenuItem =
-    composerMenuItems.find((item) => item.id === activeComposerMenuItemId) ?? null;
+    menuItems.find((item) => item.id === activeComposerMenuItemId) ?? null;
+  const activeSlashMenuItemIndex =
+    composerTrigger?.kind === "slash-command" && activeComposerMenuItemId !== null
+      ? slashMenuItems.findIndex((item) => item.id === activeComposerMenuItemId)
+      : -1;
+  const activeComposerMenuCommandItem =
+    activeComposerMenuItem !== null && activeComposerMenuItem.type !== "menu-section"
+      ? activeComposerMenuItem
+      : null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed composer menu state to refs read by editor key handlers
   useLayoutEffect(() => {
     composerMenuItemsRef.current = composerMenuItems;
-    activeComposerMenuItemRef.current = activeComposerMenuItem;
+    activeComposerMenuItemRef.current = activeComposerMenuCommandItem;
   });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the highlighted slash menu row into view
+  useLayoutEffect(() => {
+    if (activeComposerMenuItemId === null || !slashMenuListRef.current) return;
+    slashMenuListRef.current
+      .querySelector<HTMLElement>(
+        `[data-composer-item-id="${CSS.escape(activeComposerMenuItemId)}"]`,
+      )
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeComposerMenuItemId]);
 
   const isComposerApprovalState = activePendingApproval !== null;
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
@@ -2545,7 +2676,79 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
-  const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
+  const composerSuggestionListVisible = composerSuggestionsVisible && menuItems.length > 0;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- positions the floating slash card from the caret's DOM rect, tracking resize, scroll and ancestor resizes
+  useLayoutEffect(() => {
+    if (
+      !composerSuggestionsVisible ||
+      composerTrigger?.kind !== "slash-command" ||
+      !composerMenuAnchor
+    ) {
+      setSlashMenuPosition(null);
+      return;
+    }
+    const anchor = composerMenuAnchor;
+    const view = anchor.ownerDocument.defaultView ?? window;
+    const queryLength = composerTrigger.query.length;
+    const updatePosition = () => {
+      const form = anchor.closest<HTMLElement>('[data-chat-composer-form="true"]');
+      const mainSurface = form?.querySelector<HTMLElement>(
+        '[data-chat-composer-main-surface="true"]',
+      );
+      const rect = (mainSurface ?? form ?? anchor).getBoundingClientRect();
+      const rootFontSizePx =
+        Number.parseFloat(view.getComputedStyle(view.document.documentElement).fontSize) || 16;
+      const drawerInsetRem = Number.parseFloat(
+        view.getComputedStyle(form ?? anchor).getPropertyValue("--chat-composer-drawer-inset"),
+      );
+      const drawerInset = (Number.isFinite(drawerInsetRem) ? drawerInsetRem : 0) * rootFontSizePx;
+      const width = rect.width - drawerInset * 2;
+      if (width <= 0) {
+        setSlashMenuPosition(null);
+        return;
+      }
+      const slash = slashMenuCaretRect(view, form ?? anchor, queryLength);
+      const floatingWidth = Math.min(width, SLASH_MENU_FLOATING_WIDTH_PX);
+      const spaceAbove = (slash?.top ?? rect.top) - SLASH_MENU_FLOATING_GAP_PX;
+      const bottom = view.innerHeight - spaceAbove;
+      const floorHeight = Math.max(96, spaceAbove - 24);
+      const maxHeight = Math.min(floorHeight, view.innerHeight);
+      const next: SlashMenuFloatingPosition = {
+        bottom: Math.min(bottom, view.innerHeight - maxHeight),
+        left: slash
+          ? Math.max(
+              rect.left,
+              Math.min(slash.left - SLASH_MENU_FLOATING_TEXT_INSET_PX, rect.right - floatingWidth),
+            )
+          : rect.left + drawerInset,
+        maxHeight,
+        width: floatingWidth,
+      };
+      setSlashMenuPosition((current) =>
+        current &&
+        current.bottom === next.bottom &&
+        current.left === next.left &&
+        current.maxHeight === next.maxHeight &&
+        current.width === next.width
+          ? current
+          : next,
+      );
+    };
+    updatePosition();
+    view.addEventListener("resize", updatePosition);
+    view.addEventListener("scroll", updatePosition, true);
+    const observed: Element[] = [anchor];
+    for (let element = anchor.parentElement; element; element = element.parentElement) {
+      observed.push(element);
+    }
+    const stopObserving = observeResize(observed, updatePosition);
+    return () => {
+      stopObserving();
+      view.removeEventListener("resize", updatePosition);
+      view.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [composerMenuAnchor, composerSuggestionsVisible, composerTrigger]);
   const dictationShortcutLabel = useDictationShortcut({
     keybindings,
     speech: speechInput,
@@ -2686,7 +2889,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         setComposerHighlightedItemId(null);
     },
   );
-  const onSelectComposerItem = (item: ComposerCommandItem) => {
+  const onSelectComposerItem = (item: SlashMenuItem) => {
     if (speechInput.freezesEditor || composerSelectLockRef.current) return;
     composerSelectLockRef.current = true;
     window.requestAnimationFrame(() => {
@@ -2694,6 +2897,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
+    if (item.type === "menu-section") {
+      setSlashSection(item.section);
+      setComposerHighlightedItemId(null);
+      setComposerHighlightedSearchKey(null);
+      return;
+    }
+    if (item.type === "skill" || item.type === "provider-slash-command") {
+      const name = item.type === "skill" ? item.skill.name : item.command.name;
+      setUsageSkills((usage) => recordSkillUsage(usage, name, Date.now()));
+    }
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
@@ -2949,6 +3162,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const nudgeComposerMenuHighlight = (key: "ArrowDown" | "ArrowUp") => {
+    if (composerTrigger?.kind === "slash-command") {
+      if (slashMenuItems.length === 0) return;
+      const nextItem =
+        slashMenuItems[nextSlashMenuIndex(slashMenuItems, activeComposerMenuItemId, key)];
+      setComposerHighlightedItemId(nextItem?.id ?? null);
+      setComposerHighlightedSearchKey(composerMenuSearchKey);
+      return;
+    }
     if (composerMenuItems.length === 0) return;
     const highlightedIndex = composerMenuItems.findIndex(
       (item) => item.id === activeComposerMenuItemId,
@@ -3337,7 +3558,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isSendBusy &&
     !freshSessionArmed &&
     !voiceInputActive &&
-    composerContextRecords.size === 0 &&
+    onlyHasImages(composerContextRecords) &&
     !isComposerApprovalState &&
     !activePendingProgress &&
     !projectSelectionRequired &&
@@ -3361,6 +3582,39 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (key === "Escape" && composerSendHeld && !event.isComposing) {
       cancelHeldSend();
       return true;
+    }
+    if (
+      composerTrigger?.kind === "slash-command" &&
+      composerMenuOpen &&
+      !event.isComposing &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey
+    ) {
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        if (menuItems.length > 0) {
+          nudgeComposerMenuHighlight(key);
+          return true;
+        }
+      }
+      if (key === "Enter" || key === "Tab") {
+        const selectedItem =
+          activeComposerMenuItem ?? menuItems.find((item) => item.id !== BACK_ITEM_ID) ?? null;
+        // Nothing chosen nor typed: Enter must neither guess a skill nor send "/".
+        if (
+          key === "Enter" &&
+          composerTrigger.query.trim() === "" &&
+          activeComposerMenuItem === null &&
+          menuItems.length > 0
+        ) {
+          return true;
+        }
+        if (selectedItem) {
+          onSelectComposerItem(selectedItem);
+          return true;
+        }
+      }
     }
     return composerCommandKeyHandler({
       keybindings,
@@ -5194,6 +5448,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <div
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
+            data-simple-composer={
+              !isMobileViewport &&
+              !activePendingProgress &&
+              !props.resumeCompactionTokens &&
+              !providerInputSubmissionError &&
+              !composerSubmissionError
+                ? isComposerStacked
+                  ? "stacked"
+                  : "inline"
+                : undefined
+            }
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
               "rounded-2xl transition-[background-color] duration-200",
@@ -5324,7 +5589,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               )}
 
               <div role="status" aria-atomic="true" className="sr-only">
-                {composerSuggestionsVisible && composerMenuItems.length === 0
+                {composerSuggestionsVisible && menuItems.length === 0
                   ? isComposerMenuLoading
                     ? composerTriggerKind === "pull-request"
                       ? gt`Finding pull request...`
@@ -5334,25 +5599,160 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     : composerMenuEmptyState
                   : ""}
               </div>
-              <DeferredComposerCommandMenuLayer
-                open={composerSuggestionsVisible}
-                anchor={composerMenuAnchor}
-              >
-                {dictationPill}
-                <ComposerCommandMenu
-                  listId={composerSuggestionListId}
-                  composerFormRef={composerFormRef}
-                  items={composerMenuItems}
-                  resolvedTheme={resolvedTheme}
-                  isLoading={isComposerMenuLoading}
-                  triggerKind={composerTriggerKind}
-                  emptyStateText={composerMenuEmptyState}
-                  activeItemId={activeComposerMenuItem?.id ?? null}
-                  onHighlightedItemChange={onComposerMenuItemHighlightedStable}
-                  onSelect={onSelectComposerItemStable}
-                  onDismiss={onDismissComposerMenuStable}
-                />
-              </DeferredComposerCommandMenuLayer>
+              {composerTriggerKind === "slash-command" ? (
+                composerSuggestionsVisible && slashMenuPosition ? (
+                  createPortal(
+                    <div
+                      className="pointer-events-auto fixed z-50 flex flex-col aria-hidden:hidden"
+                      data-composer-drawer-layer="true"
+                      data-composer-slash-menu="true"
+                      style={{
+                        bottom: slashMenuPosition.bottom,
+                        left: slashMenuPosition.left,
+                        maxHeight: slashMenuPosition.maxHeight,
+                        width: slashMenuPosition.width,
+                      }}
+                    >
+                      {dictationPill}
+                      <ComposerBanner.Surface
+                        detached
+                        className="flex min-h-0 w-full flex-col overflow-hidden"
+                        data-composer-slash-menu-surface="true"
+                      >
+                        <div
+                          ref={slashMenuListRef}
+                          id={composerSuggestionListId}
+                          role="listbox"
+                          aria-label={m(msg("Commands"))}
+                          className="min-h-0 max-h-104 overflow-y-auto p-1"
+                        >
+                          {slashMenuItems.length > 0 ? (
+                            slashGroups.map((group) => (
+                              <div
+                                key={group.title ?? "section"}
+                                data-menu-group={group.title ?? undefined}
+                                className={cn(
+                                  group.title !== null &&
+                                    "mt-1 border-t border-border pt-1 first:mt-0 first:border-t-0 first:pt-0",
+                                )}
+                              >
+                                {group.title === null ? null : (
+                                  <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">
+                                    {group.title}
+                                  </div>
+                                )}
+                                {group.items.map((item) => {
+                                  const isActive = activeComposerMenuItemId === item.id;
+                                  const isSection = item.type === "menu-section";
+                                  const isBack = item.id === BACK_ITEM_ID;
+                                  const name = isSection
+                                    ? item.label
+                                    : item.type === "skill"
+                                      ? formatProviderSkillDisplayName(item.skill)
+                                      : item.label.replace(/^\//u, "");
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      id={composerSuggestionOptionId(
+                                        composerSuggestionListId,
+                                        item.id,
+                                      )}
+                                      role="option"
+                                      aria-selected={isActive}
+                                      data-slot="command-item"
+                                      data-composer-item-id={item.id}
+                                      data-menu-section={
+                                        isSection ? (item.section ?? "back") : undefined
+                                      }
+                                      data-active={isActive || undefined}
+                                      className={cn(
+                                        "flex min-h-7 cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none",
+                                        isActive
+                                          ? "bg-accent text-accent-foreground dark:not-forced-colors:bg-foreground/8 dark:not-forced-colors:text-foreground"
+                                          : "hover:bg-accent",
+                                        isSection && "text-muted-foreground",
+                                        isBack &&
+                                          "mb-1.5 border-b border-border pb-1.5 text-muted-foreground",
+                                      )}
+                                      onMouseMove={() => {
+                                        if (!isActive) {
+                                          onComposerMenuItemHighlightedStable(item.id);
+                                        }
+                                      }}
+                                      onMouseDown={(event) => event.preventDefault()}
+                                      onClick={() => onSelectComposerItem(item)}
+                                    >
+                                      {isSection ? (
+                                        isBack ? (
+                                          <ChevronLeftIcon
+                                            aria-hidden="true"
+                                            className="size-3.5 shrink-0"
+                                          />
+                                        ) : (
+                                          <ChevronRightIcon
+                                            aria-hidden="true"
+                                            className="ms-auto size-3.5 shrink-0"
+                                          />
+                                        )
+                                      ) : null}
+                                      {isSection ? (
+                                        <span className="min-w-0 flex-1 truncate text-left font-sans text-xs">
+                                          {item.label}
+                                        </span>
+                                      ) : (
+                                        <MenuSlashLabel
+                                          name={name}
+                                          query={slashMenuQuery}
+                                          description={item.description}
+                                          showsDescription={isActive}
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ))
+                          ) : (
+                            <div className="px-4 py-3.5">
+                              <p className="text-secondary-label text-xs">
+                                {isComposerMenuLoading
+                                  ? gt`Searching workspace skills...`
+                                  : composerMenuEmptyState}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                        {activeSlashMenuItemIndex >= 0 ? (
+                          <div className="border-t border-border px-2 py-1 text-muted-foreground text-xs tabular-nums">
+                            {gt`${{ position: activeSlashMenuItemIndex + 1 }} of ${{ count: slashMenuItems.length }}`}
+                          </div>
+                        ) : null}
+                      </ComposerBanner.Surface>
+                    </div>,
+                    portalContainer ?? document.body,
+                  )
+                ) : null
+              ) : (
+                <DeferredComposerCommandMenuLayer
+                  open={composerSuggestionsVisible}
+                  anchor={composerMenuAnchor}
+                >
+                  {dictationPill}
+                  <ComposerCommandMenu
+                    listId={composerSuggestionListId}
+                    composerFormRef={composerFormRef}
+                    items={composerMenuItems}
+                    resolvedTheme={resolvedTheme}
+                    isLoading={isComposerMenuLoading}
+                    triggerKind={composerTriggerKind}
+                    emptyStateText={composerMenuEmptyState}
+                    activeItemId={activeComposerMenuItem?.id ?? null}
+                    onHighlightedItemChange={onComposerMenuItemHighlightedStable}
+                    onSelect={onSelectComposerItemStable}
+                    onDismiss={onDismissComposerMenuStable}
+                  />
+                </DeferredComposerCommandMenuLayer>
+              )}
 
               <div className="contents" inert={speechInput.freezesEditor || undefined}>
                 {!isComposerCollapsedMobile && queuedTiles && queuedTiles.length > 0 && (
@@ -5563,56 +5963,60 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
-                  <ComposerFooterPrimaryActions
-                    // Stop state belongs to one thread; the composer stays mounted across threads.
-                    key={`${environmentId}:${activeThreadId ?? "new"}`}
-                    compact={isComposerPrimaryActionsCompact}
-                    canOperateThread={canOperateThread}
-                    pendingAction={pendingPrimaryAction}
-                    isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
-                    canInterrupt={canInterrupt}
-                    runId={activeThread?.runtime?.activeRunId ?? null}
-                    followUpBehavior={followUpBehavior}
-                    canSteer={canSteer}
-                    alternateShortcutLabel={alternateSendShortcutLabel}
-                    stopShortcutLabel={stopShortcutLabel}
-                    voiceInputActive={voiceInputActive}
-                    isSendBusy={isSendBusy}
-                    isSendHeld={composerSendHeld}
-                    sendDisabledReason={primaryActionSendDisabledReason}
-                    isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
-                    isPreparingWorktree={isPreparingWorktree}
-                    hasSendableContent={hasMessageToSend || voiceInputActive}
-                    canResume={showResumeAction}
-                    preserveComposerFocusOnPointerDown={isMobileViewport}
-                    isEditingQueuedMessage={isEditingQueuedMessage}
-                    onSubmitMessage={handleSubmitMessageStable}
-                    onResume={onResume}
-                    onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
-                    onInterrupt={handleInterruptPrimaryActionStable}
-                    stopRef={footerStopRef}
-                    compactBeforeSendTokens={props.resumeCompactionTokens}
-                    hideCompactToggle={false}
-                    keepFullHistory={props.keepFullHistory}
-                    onToggleKeepFullHistory={props.onToggleKeepFullHistory}
-                  >
-                    {speechControls}
-                    <VoiceInputSetup
-                      environmentId={speechInput.transcriptionEnvironmentId}
-                      open={speechInput.setup.open}
-                      step={speechInput.setup.step}
-                      status={speechInput.status}
-                      model={speechInput.setup.model}
-                      language={speechInput.setup.language}
-                      downloading={speechInput.setup.downloading}
-                      error={speechInput.setup.error}
-                      onOpenChange={speechInput.setup.setOpen}
-                      onRetryCatalog={speechInput.setup.retryCatalog}
-                      onDownload={downloadSpeechModel}
-                      onCancelDownload={cancelSpeechModelDownload}
-                      onStartRecording={startSetupRecording}
-                    />
-                  </ComposerFooterPrimaryActions>
+                  <div className="contents" data-composer-submit-actions>
+                    <ComposerFooterPrimaryActions
+                      // Stop state belongs to one thread; the composer stays mounted across threads.
+                      key={`${environmentId}:${activeThreadId ?? "new"}`}
+                      compact={isComposerPrimaryActionsCompact}
+                      canOperateThread={canOperateThread}
+                      pendingAction={pendingPrimaryAction}
+                      isRunning={
+                        (phase === "running" || phase === "connecting") && !draftRunsLocally
+                      }
+                      canInterrupt={canInterrupt}
+                      runId={activeThread?.runtime?.activeRunId ?? null}
+                      followUpBehavior={followUpBehavior}
+                      canSteer={canSteer}
+                      alternateShortcutLabel={alternateSendShortcutLabel}
+                      stopShortcutLabel={stopShortcutLabel}
+                      voiceInputActive={voiceInputActive}
+                      isSendBusy={isSendBusy}
+                      isSendHeld={composerSendHeld}
+                      sendDisabledReason={primaryActionSendDisabledReason}
+                      isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
+                      isPreparingWorktree={isPreparingWorktree}
+                      hasSendableContent={hasMessageToSend || voiceInputActive}
+                      canResume={showResumeAction}
+                      preserveComposerFocusOnPointerDown={isMobileViewport}
+                      isEditingQueuedMessage={isEditingQueuedMessage}
+                      onSubmitMessage={handleSubmitMessageStable}
+                      onResume={onResume}
+                      onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
+                      onInterrupt={handleInterruptPrimaryActionStable}
+                      stopRef={footerStopRef}
+                      compactBeforeSendTokens={props.resumeCompactionTokens}
+                      hideCompactToggle={false}
+                      keepFullHistory={props.keepFullHistory}
+                      onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+                    >
+                      {speechControls}
+                      <VoiceInputSetup
+                        environmentId={speechInput.transcriptionEnvironmentId}
+                        open={speechInput.setup.open}
+                        step={speechInput.setup.step}
+                        status={speechInput.status}
+                        model={speechInput.setup.model}
+                        language={speechInput.setup.language}
+                        downloading={speechInput.setup.downloading}
+                        error={speechInput.setup.error}
+                        onOpenChange={speechInput.setup.setOpen}
+                        onRetryCatalog={speechInput.setup.retryCatalog}
+                        onDownload={downloadSpeechModel}
+                        onCancelDownload={cancelSpeechModelDownload}
+                        onStartRecording={startSetupRecording}
+                      />
+                    </ComposerFooterPrimaryActions>
+                  </div>
                 </div>
               </div>
             )}
