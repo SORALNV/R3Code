@@ -269,6 +269,7 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import { SmoothTextReveal, SmoothTextThread } from "./r3code/smoothText";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
@@ -2684,6 +2685,8 @@ function ChatMarkdown({
       canSplitStreamingBlocks ? streamingBlocks : undefined,
     );
   const searching = use(MarkdownFindContext);
+  const smoothThreadKey =
+    componentState.threadRef === undefined ? null : scopedThreadKey(componentState.threadRef);
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
@@ -2732,25 +2735,37 @@ function ChatMarkdown({
   );
 
   return (
-    <Root
-      ref={bindMarkdownRef}
-      className={cn(
-        "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
-        !inline &&
-          "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
-        className,
-      )}
-      data-streaming={
-        componentState.isStreaming && (!remounted || text !== textAtMount) ? "" : undefined
-      }
-      onCopy={handleCopy}
-      onDoubleClick={selectInlineCode}
-    >
-      <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
-      {localMediaPreview ? (
-        <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
+    <>
+      <Root
+        ref={bindMarkdownRef}
+        className={cn(
+          "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
+          !inline &&
+            "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
+          className,
+        )}
+        data-streaming={
+          componentState.isStreaming && (!remounted || text !== textAtMount) ? "" : undefined
+        }
+        onCopy={handleCopy}
+        onDoubleClick={selectInlineCode}
+      >
+        {smoothThreadKey !== null ? <SmoothTextThread threadKey={smoothThreadKey} /> : null}
+        <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
+        {localMediaPreview ? (
+          <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
+        ) : null}
+      </Root>
+      {streamedId !== undefined ? (
+        <SmoothTextReveal
+          targetRef={markdownRef}
+          text={text}
+          streaming={componentState.isStreaming}
+          messageId={streamedId}
+          threadKey={smoothThreadKey}
+        />
       ) : null}
-    </Root>
+    </>
   );
 }
 

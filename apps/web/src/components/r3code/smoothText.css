@@ -1,0 +1,21 @@
+/* Character reveal for streamed markdown (smoothText.tsx). The marker scopes the
+   highlight rules to targets that are currently revealing. */
+.chat-markdown[data-smooth-text]::highlight(r3code-smooth-wait),
+.chat-markdown[data-smooth-text] ::highlight(r3code-smooth-wait) {
+  color: transparent;
+}
+
+.chat-markdown[data-smooth-text]::highlight(r3code-smooth-fade-1),
+.chat-markdown[data-smooth-text] ::highlight(r3code-smooth-fade-1) {
+  color: color-mix(in srgb, var(--foreground) 25%, transparent);
+}
+
+.chat-markdown[data-smooth-text]::highlight(r3code-smooth-fade-2),
+.chat-markdown[data-smooth-text] ::highlight(r3code-smooth-fade-2) {
+  color: color-mix(in srgb, var(--foreground) 50%, transparent);
+}
+
+.chat-markdown[data-smooth-text]::highlight(r3code-smooth-fade-3),
+.chat-markdown[data-smooth-text] ::highlight(r3code-smooth-fade-3) {
+  color: color-mix(in srgb, var(--foreground) 75%, transparent);
+}
