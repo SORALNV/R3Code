@@ -163,10 +163,15 @@ function Legend({
           );
         }
         return (
-          <div key={name} className="flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2 rounded-sm", segment.color)} />
-            <dt className="text-muted-foreground">{name}</dt>
-            <dd>
+          <div key={name} className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden className={cn("size-2 shrink-0 rounded-sm", segment.color)} />
+            <Tooltip>
+              <TooltipTrigger render={<dt className="min-w-0 truncate text-muted-foreground" />}>
+                {name}
+              </TooltipTrigger>
+              <TooltipPopup>{name}</TooltipPopup>
+            </Tooltip>
+            <dd className="ms-auto shrink-0 whitespace-nowrap tabular-nums">
               {compact(Math.round(segment.value))}{" "}
               <span className="text-muted-foreground">{percent(segment.value, total)}</span>
             </dd>
@@ -306,7 +311,12 @@ function Columns({
                     {column.label && (
                       <span
                         className={cn(
-                          "absolute left-1/2 -translate-x-1/2",
+                          "absolute whitespace-nowrap",
+                          index === 0
+                            ? "left-0"
+                            : index === columns.length - 1
+                              ? "right-0"
+                              : "left-1/2 -translate-x-1/2",
                           // Zoomed in far enough, every column has room for its number.
                           index % labelEvery !== 0 && "hidden @min-[1.125rem]:inline",
                         )}

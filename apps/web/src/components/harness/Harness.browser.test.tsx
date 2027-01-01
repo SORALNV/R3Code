@@ -318,7 +318,16 @@ it("shows only the latest 50 turns in the Context graphs and reopens at the late
   const scroller = first.element().parentElement!.parentElement!.parentElement!;
   expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
   await vi.waitFor(() => expect(scroller.scrollLeft).toBeGreaterThan(0));
+  const lastLabel = screen.getByText("Turn 60", { exact: true }).element().getBoundingClientRect();
+  expect(lastLabel.right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right + 1);
   scroller.scrollLeft = 0;
+  await vi.waitFor(() => expect(scroller.scrollLeft).toBe(0));
+  const firstLabel = screen.getByText("Turn 11", { exact: true }).element().getBoundingClientRect();
+  expect(firstLabel.left).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().left - 1);
+  await userEvent.click(screen.getByRole("button", { name: "Cache", exact: true }));
+  const legendLabel = screen.getByText("Read from cache", { exact: true }).element();
+  expect(legendLabel.className).toContain("truncate");
+  expect(legendLabel.getBoundingClientRect().height).toBeLessThanOrEqual(24);
   await userEvent.click(screen.getByRole("button", { name: "Chat" }));
   await expect.element(screen.getByRole("button", { name: /^Turn 11 ·/ })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Context" }));
