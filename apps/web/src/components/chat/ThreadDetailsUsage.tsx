@@ -538,7 +538,6 @@ function LimitRow({
       ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
       : gt`${{ label: window.label }}: ${{ left }}% left`;
   const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
-  const wide = member !== undefined || window.label.length > 9 || window.label.includes("·");
   return (
     <Tooltip>
       <TooltipTrigger
@@ -553,34 +552,11 @@ function LimitRow({
               ...(account ? [account] : []),
             ].join(". ")}
             className={cn(
-              "relative isolate flex min-h-8 min-w-[min(7rem,100%)] grow items-center justify-between gap-1 rounded-md px-2 py-1 text-foreground/80 outline-none hover:text-foreground hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]",
-              wide ? "basis-full" : "basis-[45%]",
+              "grid basis-full grid-cols-[minmax(0,1fr)_auto] items-center gap-y-1.5 rounded-md px-1.5 py-1.5 text-foreground/80 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring hover:bg-black/[0.035] hover:text-foreground active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]",
             )}
           />
         }
       >
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit] bg-foreground/[0.035] dark:bg-foreground/[0.055]"
-        >
-          <span
-            className={cn(
-              "absolute inset-y-0 start-0",
-              tone === "error"
-                ? "bg-error/15"
-                : tone === "warning"
-                  ? "bg-warning/15"
-                  : "bg-foreground/10",
-            )}
-            style={{ width: `${displayed}%` }}
-          />
-          {tick !== null ? (
-            <span
-              className="absolute inset-y-0 w-px border-y-5 border-foreground/50"
-              style={{ insetInlineStart: `clamp(3px, ${tick}%, calc(100% - 4px))` }}
-            />
-          ) : null}
-        </span>
         <span className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
           {window.label}
           {chip ? (
@@ -599,6 +575,9 @@ function LimitRow({
           {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
           {displayed}%
         </span>
+        <span className="col-span-2 grid">
+          <UsageBar fill={displayed} tone={tone} tick={tick} />
+        </span>
       </TooltipTrigger>
       <TooltipPopup anchor={anchor} side="left" sideOffset={16} describesTrigger={false}>
         <div className="flex flex-col gap-0.5 text-muted-foreground">
@@ -610,6 +589,46 @@ function LimitRow({
         </div>
       </TooltipPopup>
     </Tooltip>
+  );
+}
+
+function UsageBar({
+  fill,
+  tone,
+  tick,
+  muted = false,
+}: {
+  readonly fill: number;
+  readonly tone: UsageTone;
+  readonly tick: number | null;
+  readonly muted?: boolean;
+}) {
+  return (
+    <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
+      {fill > 0 ? (
+        <span
+          className={cn(
+            "absolute inset-y-0 left-0 rounded-full",
+            "forced-colors:bg-[Highlight]",
+            tone === "error"
+              ? "bg-error"
+              : tone === "warning"
+                ? "bg-warning"
+                : muted
+                  ? "bg-muted-foreground"
+                  : "bg-foreground/80",
+          )}
+          style={{ width: `max(${fill}%, 6px)` }}
+        />
+      ) : null}
+      {tick !== null ? (
+        <span
+          aria-hidden
+          className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
+          style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
+        />
+      ) : null}
+    </span>
   );
 }
 
@@ -666,33 +685,7 @@ export function UsageRow({
         <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
           {label}
         </span>
-        {fill !== null ? (
-          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
-            {fill > 0 ? (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full",
-                  "forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : muted
-                        ? "bg-muted-foreground"
-                        : "bg-foreground/80",
-                )}
-                style={{ width: `max(${fill}%, 6px)` }}
-              />
-            ) : null}
-            {tick !== null ? (
-              <span
-                aria-hidden
-                className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
-                style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
-              />
-            ) : null}
-          </span>
-        ) : null}
+        {fill !== null ? <UsageBar fill={fill} tone={tone} tick={tick} muted={muted} /> : null}
         <span
           className={cn(
             // Text-only rows span the bar column so they never widen the shared value column.

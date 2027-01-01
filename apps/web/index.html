@@ -122,6 +122,22 @@
               chrome: "oklch(0.225975 0.031062 293.741)",
             },
           },
+          "r3-graphite": {
+            dark: {
+              background: "#191919",
+              foreground: "#efefef",
+              accent: "#68a9ee",
+              chrome: "#191919",
+            },
+          },
+          "r3-glass": {
+            dark: {
+              background: "#33312e",
+              foreground: "#f1efec",
+              accent: "#68a9ee",
+              chrome: "#33312e",
+            },
+          },
         };
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
@@ -233,14 +249,13 @@
             storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
           const legacyMode = isLegacyT3ChatDark ? "dark" : null;
           const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
-          const customTheme = builtInModes ? null : findCustomTheme(themeId);
-          const themeModes =
-            builtInModes ??
-            (customTheme
-              ? ["light", "dark"].filter(
-                  (mode) => mode === customTheme.appearance || customTheme.variants?.[mode],
-                )
-              : null);
+          const customTheme = findCustomTheme(themeId);
+          const customThemeModes = customTheme
+            ? ["light", "dark"].filter(
+                (mode) => mode === customTheme.appearance || customTheme.variants?.[mode],
+              )
+            : null;
+          const themeModes = customThemeModes ?? builtInModes;
           const isKnownTheme =
             storedTheme === "light" ||
             storedTheme === "dark" ||
@@ -248,7 +263,11 @@
             themeModes !== null;
           const theme = isKnownTheme && storedTheme ? storedTheme : "system";
           const isThemed = isKnownTheme && themeModes !== null;
-          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const baseAppearance = customTheme
+            ? customTheme.appearance
+            : builtInModes && !builtInModes.includes("light")
+              ? "dark"
+              : "light";
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
             THEME_APPEARANCE_MODE_STORAGE_KEY,
@@ -279,14 +298,13 @@
             if (typeof candidate === "string") {
               const halfId = LEGACY_THEME_IDS[candidate] ?? candidate;
               const halfBuiltIn = BUILT_IN_THEME_MODES[halfId] ?? null;
-              const halfCustom = halfBuiltIn ? null : findCustomTheme(halfId);
-              const halfModes =
-                halfBuiltIn ??
-                (halfCustom
-                  ? ["light", "dark"].filter(
-                      (mode) => mode === halfCustom.appearance || halfCustom.variants?.[mode],
-                    )
-                  : null);
+              const halfCustom = findCustomTheme(halfId);
+              const halfCustomModes = halfCustom
+                ? ["light", "dark"].filter(
+                    (mode) => mode === halfCustom.appearance || halfCustom.variants?.[mode],
+                  )
+                : null;
+              const halfModes = halfCustomModes ?? halfBuiltIn;
               if (halfModes && halfModes.includes(wantedMode)) {
                 halfThemeId = halfId;
                 halfCustomTheme = halfCustom;

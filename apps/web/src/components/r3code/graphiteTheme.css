@@ -69,3 +69,14 @@ html[data-theme-id="r3-graphite"]:is(.dark, .dark *) {
   --app-scrollbar-thumb: rgb(255 255 255 / 16%);
   --app-scrollbar-thumb-hover: rgb(255 255 255 / 28%);
 }
+
+/* Chart tokens tuned for the #191919 canvas and #68a9ee accent. */
+html[data-theme-id="r3-graphite"] {
+  --color-chart-model: #b39dff;
+  --color-chart-compaction: #6fd6c4;
+  --color-chart-call: #f58bb8;
+  --color-chart-cache: #63c9b8;
+  --color-chart-tool: #f0b65c;
+  --color-chart-unknown: #6b6b6b;
+  --color-chart-reasoning: #62c3d8;
+}
