@@ -115,19 +115,56 @@ type Segment = {
   pattern?: boolean;
 };
 
-function Legend({ segments, total }: { segments: readonly Segment[]; total: number | null }) {
+// Every part keeps the same slot on every turn, so a turn that reports fewer
+// parts never moves the chart under the pointer.
+function legendSlotNames(sources: Iterable<readonly Segment[] | null | undefined>) {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const segments of sources) {
+    if (!segments) continue;
+    for (const segment of segments) {
+      if (segment.value >= 1 && !seen.has(segment.name)) {
+        seen.add(segment.name);
+        names.push(segment.name);
+      }
+    }
+  }
+  return names;
+}
+
+function Legend({
+  slots,
+  segments,
+  total,
+}: {
+  slots: readonly string[];
+  segments: readonly Segment[];
+  total: number | null;
+}) {
+  const values = new Map(segments.map((segment) => [segment.name, segment]));
   return (
-    <dl className="flex flex-wrap gap-x-4 gap-y-1">
-      {segments.map(({ name, value, color }) => (
-        <div key={name} className="flex items-center gap-1.5">
-          <span aria-hidden className={cn("size-2 rounded-sm", color)} />
-          <dt className="text-muted-foreground">{name}</dt>
-          <dd>
-            {compact(Math.round(value))}{" "}
-            <span className="text-muted-foreground">{percent(value, total)}</span>
-          </dd>
-        </div>
-      ))}
+    <dl className="grid auto-rows-5 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4 gap-y-1">
+      {slots.map((name) => {
+        const segment = values.get(name);
+        if (!segment) {
+          return (
+            <div key={name} aria-hidden>
+              <dt />
+              <dd />
+            </div>
+          );
+        }
+        return (
+          <div key={name} className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2 rounded-sm", segment.color)} />
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd>
+              {compact(Math.round(segment.value))}{" "}
+              <span className="text-muted-foreground">{percent(segment.value, total)}</span>
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }
@@ -167,6 +204,7 @@ function Columns({
     startAtEnd: true,
   });
   const shown = columns.find((column) => column.key === hovered) ?? columns.at(-1);
+  const legendSlots = legendSlotNames(columns.map((column) => column.segments));
   const segments = sourceSegments(
     columns.map((column) => column.source),
     evenEdges(columns.length),
@@ -184,6 +222,7 @@ function Columns({
             </p>
             {shown.segments ? (
               <Legend
+                slots={legendSlots}
                 segments={shown.segments.filter((segment) => segment.value >= 1)}
                 total={shown.total}
               />
@@ -585,6 +624,7 @@ export function ContextView({
   );
   const tableHasBreakdown = points.some((point) => point.hasBreakdown);
   const latestSegments = latest && partSegments(latest);
+  const latestLegendSlots = legendSlotNames(points.map((point) => partSegments(point)));
   const hit =
     latest?.usage?.inputTokens && latest.usage.cachedInputTokens !== undefined
       ? percent(latest.usage.cachedInputTokens, latest.usage.inputTokens)
@@ -639,6 +679,7 @@ export function ContextView({
           </ZoomBar>
           {latestSegments ? (
             <Legend
+              slots={latestLegendSlots}
               segments={latestSegments.filter((segment) => segment.value >= 1)}
               total={used}
             />
