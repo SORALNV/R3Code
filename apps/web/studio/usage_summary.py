@@ -160,8 +160,12 @@ def _load_rates():
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
         fetched_at = doc.get("fetchedAt")
-        if fetched_at is None and isinstance(doc.get("fetchedAtMs"), (int, float)):
-            fetched_at = int(doc["fetchedAtMs"])
+        if not isinstance(fetched_at, str):
+            fetched_at = None
+            if isinstance(doc.get("fetchedAtMs"), (int, float)):
+                fetched_at = datetime.datetime.fromtimestamp(
+                    doc["fetchedAtMs"] / 1000, datetime.UTC
+                ).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         return doc.get("document") or {}, fetched_at
     except (OSError, ValueError, TypeError, AttributeError):
         return {}, None

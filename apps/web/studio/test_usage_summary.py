@@ -294,7 +294,8 @@ class UsageSummaryTest(unittest.TestCase):
 
             # Prices registered in settings apply to the studio providers too.
             (root / "usage-model-rates.json").write_text(
-                json.dumps({"document": rates}), encoding="utf-8"
+                json.dumps({"document": rates, "fetchedAtMs": 1798766835035}),
+                encoding="utf-8",
             )
             (root / "settings.json").write_text(
                 json.dumps(
@@ -319,6 +320,7 @@ class UsageSummaryTest(unittest.TestCase):
                     vibe_root=root / "vibe",
                     dsh_root=root / "dsh",
                 )
+            self.assertIsInstance(override_summary["pricing"]["fetchedAt"], str)
             override_vibe = {b["provider"]: b for b in override_summary["buckets"]}[
                 "mistralVibe"
             ]
