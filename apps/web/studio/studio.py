@@ -16,6 +16,7 @@ from contextlib import closing
 
 import access
 import context_breakdown
+import insights
 import speed
 import usage_summary
 
@@ -34,7 +35,7 @@ TOOLS = (
 )
 WAIT = (*TOOLS, "approval_request", "user_input_request", "compaction")
 # What the R3Code app itself asks for, from its own origin.
-APP_ROUTES = ("/security", "/counts?", "/speed?", "/context?", "/usage?")
+APP_ROUTES = ("/security", "/counts?", "/speed?", "/context?", "/usage?", "/insights?")
 
 
 def source():
@@ -648,6 +649,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         resolution=qs.get("resolution", ["day"])[0] or "day",
                         since_time=qs.get("sinceTime", [None])[0],
                         until_time=qs.get("untilTime", [None])[0],
+                    )
+                elif path.path == "/insights":
+                    qs = urllib.parse.parse_qs(path.query)
+                    env = qs.get("env", [""])[0]
+                    since_day = qs.get("sinceDay", [""])[0].strip()
+                    until_day = qs.get("untilDay", [""])[0].strip()
+                    if (
+                        env != (SOURCE / "environment-id").read_text().strip()
+                        or len(since_day) != 10
+                        or len(until_day) != 10
+                    ):
+                        return self.send(400)
+                    since_ms, until_ms = insights.window_ms(
+                        since_day,
+                        until_day,
+                        qs.get("timeZone", ["UTC"])[0] or "UTC",
+                        qs.get("sinceTime", [None])[0],
+                        qs.get("untilTime", [None])[0],
+                    )
+                    result = insights.analyze(
+                        db, since_ms, until_ms, titles=titles(db)
                     )
                 elif path.path in ("/counts", "/speed", "/context"):
                     env = urllib.parse.parse_qs(path.query).get("env", [""])[0]

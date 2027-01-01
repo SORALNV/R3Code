@@ -27,6 +27,7 @@ ROUTES = {
     "/speed",
     "/context",
     "/usage",
+    "/insights",
     "/counts",
     "/security",
 }
