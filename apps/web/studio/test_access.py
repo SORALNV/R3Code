@@ -42,6 +42,13 @@ class AccessTest(unittest.TestCase):
         access.save(self.root, self.policy)
         self.assertEqual(self.check(), 403)
 
+    def test_health_route_uses_same_access_policy(self):
+        self.assertIn("/health", access.ROUTES)
+        self.assertEqual(self.check("/health"), 200)
+        self.policy["devices"].clear()
+        access.save(self.root, self.policy)
+        self.assertEqual(self.check("/health"), 403)
+
     def test_identity_and_forwarding(self):
         for header, value in [
             ("Tailscale-User-Login", "someone"),

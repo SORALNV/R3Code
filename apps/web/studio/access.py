@@ -30,6 +30,7 @@ ROUTES = {
     "/insights",
     "/counts",
     "/security",
+    "/health",
 }
 ROLES = ("stats", "search")
 

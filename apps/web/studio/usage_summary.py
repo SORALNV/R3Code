@@ -7,9 +7,11 @@ and Fireworks Nexus tokens, sessions, and estimated costs without touching the T
 
 import collections
 import datetime
+import fnmatch
 import json
 import os
 import pathlib
+import threading
 import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -17,23 +19,79 @@ import speed
 
 CONTRACT_VERSION = 6
 HOUR_MS = 3_600_000
+MAX_BUCKETS = 5000
 
-# Cache parsed per-file call records by (dev, ino, mtime_ns, size) to keep refreshes fast.
+# Cache parsed per-file call records by path and file identity to keep refreshes fast.
 _FILE_CACHE = collections.OrderedDict()
+_DIR_CACHE = collections.OrderedDict()
+_CACHE_LOCK = threading.RLock()
 MAX_CACHED_FILES = 512
+_PRICING_LOCK = threading.Lock()
+_PRICING_CACHE = (None, None)
+_RATES_CACHE = (None, ({}, None))
+_OVERRIDES_CACHE = (None, ({}, {}))
 
 
 def _cached(path, parser):
     stat = path.stat()
-    key = (stat.st_dev, stat.st_ino, parser)
+    key = (str(path), stat.st_dev, stat.st_ino, parser)
     stamp = (stat.st_mtime_ns, stat.st_size)
-    kept, value = _FILE_CACHE.pop(key, (None, None))
-    if kept != stamp:
-        value = parser(path)
-    _FILE_CACHE[key] = (stamp, value)
-    while len(_FILE_CACHE) > MAX_CACHED_FILES:
-        _FILE_CACHE.popitem(last=False)
-    return value
+    with _CACHE_LOCK:
+        kept, value = _FILE_CACHE.pop(key, (None, None))
+        if kept != stamp:
+            value = parser(path)
+        _FILE_CACHE[key] = (stamp, value)
+        while len(_FILE_CACHE) > MAX_CACHED_FILES:
+            _FILE_CACHE.popitem(last=False)
+        return value
+
+
+def _entries(directory):
+    try:
+        stat = directory.stat()
+    except OSError:
+        return ()
+    key = (
+        str(directory),
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_mtime_ns,
+        stat.st_ctime_ns,
+    )
+    with _CACHE_LOCK:
+        if key in _DIR_CACHE:
+            _DIR_CACHE.move_to_end(key)
+            return _DIR_CACHE[key]
+    try:
+        paths = tuple(sorted(directory.iterdir()))
+    except OSError:
+        paths = ()
+    with _CACHE_LOCK:
+        _DIR_CACHE[key] = paths
+        while len(_DIR_CACHE) > MAX_CACHED_FILES:
+            _DIR_CACHE.popitem(last=False)
+        return paths
+
+
+def _files(directory, pattern):
+    return tuple(
+        path for path in _entries(directory) if fnmatch.fnmatchcase(path.name, pattern)
+    )
+
+
+def _dsh_files(dsh_dir):
+    paths = []
+    for project in _entries(dsh_dir):
+        if not project.is_dir():
+            continue
+        for session in _entries(project):
+            if not session.is_dir():
+                continue
+            for path in _entries(session):
+                name = path.name
+                if name.startswith("session.v") and name.endswith(".jsonl.zstd"):
+                    paths.append(path)
+    return tuple(sorted(paths))
 
 
 def _parse_iso_ms(value):
@@ -100,27 +158,46 @@ def _parse_vibe_journal(path):
     return records
 
 
-def _load_vibe_sessions(vibe_dir):
+def _empty_vibe_session():
+    return {
+        "model": None,
+        "parent": None,
+        "usage": {},
+        "createdAt": None,
+        "updatedAt": None,
+    }
+
+
+def _parse_vibe_session(path):
+    try:
+        entry = json.loads(path.read_text(encoding="utf-8")).get("entry") or {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        entry = {}
+    metadata = entry.get("metadata") or {}
+    session = entry.get("session") or {}
+    return {
+        "model": metadata.get("active_model"),
+        "parent": metadata.get("parent_session_id"),
+        "usage": session.get("tokenUsage") or {},
+        "createdAt": session.get("createdAt"),
+        "updatedAt": session.get("updatedAt"),
+    }
+
+
+def _load_vibe_sessions(vibe_dir, session_dirs=None):
     """Session metadata keyed by directory name, including cumulative tokenUsage."""
     sessions = {}
-    for session_dir in vibe_dir.iterdir():
+    for session_dir in (
+        vibe_dir.iterdir() if session_dirs is None else session_dirs
+    ):
         if not session_dir.is_dir():
             continue
         try:
-            entry = json.loads(
-                (session_dir / "listing-summary.json").read_text(encoding="utf-8")
-            ).get("entry") or {}
-        except (OSError, ValueError, TypeError, AttributeError):
-            entry = {}
-        metadata = entry.get("metadata") or {}
-        session = entry.get("session") or {}
-        sessions[session_dir.name] = {
-            "model": metadata.get("active_model"),
-            "parent": metadata.get("parent_session_id"),
-            "usage": session.get("tokenUsage") or {},
-            "createdAt": session.get("createdAt"),
-            "updatedAt": session.get("updatedAt"),
-        }
+            sessions[session_dir.name] = _cached(
+                session_dir / "listing-summary.json", _parse_vibe_session
+            )
+        except OSError:
+            sessions[session_dir.name] = _empty_vibe_session()
     return sessions
 
 
@@ -243,8 +320,7 @@ def _parse_dsh_fireworks(path):
     return records
 
 
-def _load_rates():
-    path = speed.T3 / "usage-model-rates.json"
+def _parse_rates(path):
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
         fetched_at = doc.get("fetchedAt")
@@ -256,6 +332,13 @@ def _load_rates():
                 ).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         return doc.get("document") or {}, fetched_at
     except (OSError, ValueError, TypeError, AttributeError):
+        return {}, None
+
+
+def _load_rates():
+    try:
+        return _cached(speed.T3 / "usage-model-rates.json", _parse_rates)
+    except OSError:
         return {}, None
 
 
@@ -308,8 +391,7 @@ def _lookup_rate(rates, model, provider=None):
     return None
 
 
-def _load_price_overrides():
-    path = speed.T3 / "settings.json"
+def _parse_price_overrides(path):
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError, AttributeError):
@@ -341,6 +423,13 @@ def _load_price_overrides():
     return overrides, aliases
 
 
+def _load_price_overrides():
+    try:
+        return _cached(speed.T3 / "settings.json", _parse_price_overrides)
+    except OSError:
+        return {}, {}
+
+
 def _resolve_alias(aliases, model):
     seen = set()
     while model in aliases and model not in seen:
@@ -349,12 +438,49 @@ def _resolve_alias(aliases, model):
     return model
 
 
+def _file_key(path):
+    try:
+        stat = path.stat()
+        return (str(path), stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return (str(path), None)
+
+
 def load_pricing(rates_override=None):
+    global _PRICING_CACHE, _RATES_CACHE, _OVERRIDES_CACHE
     if rates_override is not None:
         return {"rates": rates_override, "fetchedAt": None, "overrides": {}, "aliases": {}}
-    rates, fetched_at = _load_rates()
-    overrides, aliases = _load_price_overrides()
-    return {"rates": rates, "fetchedAt": fetched_at, "overrides": overrides, "aliases": aliases}
+    rates_key = _file_key(speed.T3 / "usage-model-rates.json")
+    overrides_key = _file_key(speed.T3 / "settings.json")
+    key = (rates_key, overrides_key)
+    with _PRICING_LOCK:
+        if _PRICING_CACHE[0] == key:
+            return _PRICING_CACHE[1]
+        if _RATES_CACHE[0] == rates_key:
+            rates, fetched_at = _RATES_CACHE[1]
+        else:
+            rates, fetched_at = None, None
+        if _OVERRIDES_CACHE[0] == overrides_key:
+            overrides, aliases = _OVERRIDES_CACHE[1]
+        else:
+            overrides, aliases = None, None
+    if rates is None:
+        rates, fetched_at = _load_rates()
+        with _PRICING_LOCK:
+            _RATES_CACHE = (rates_key, (rates, fetched_at))
+    if overrides is None:
+        overrides, aliases = _load_price_overrides()
+        with _PRICING_LOCK:
+            _OVERRIDES_CACHE = (overrides_key, (overrides, aliases))
+    pricing = {
+        "rates": rates,
+        "fetchedAt": fetched_at,
+        "overrides": overrides,
+        "aliases": aliases,
+    }
+    with _PRICING_LOCK:
+        _PRICING_CACHE = (key, pricing)
+    return pricing
 
 
 def rate_for(pricing, provider, model):
@@ -429,6 +555,13 @@ def summarize(
     vibe_files = 0
     nexus_sessions = set()
     nexus_files = 0
+    rate_cache = {}
+
+    def rate(provider, model):
+        key = (provider, model)
+        if key not in rate_cache:
+            rate_cache[key] = rate_for(pricing, provider, model)
+        return rate_cache[key]
 
     def add_record(provider, source_path, session_id, stamp_ms, model, uncached_in, cached_in, out_tok):
         if stamp_ms < since_ms or stamp_ms >= until_ms:
@@ -480,7 +613,7 @@ def summarize(
         else:
             nexus_sessions.add(session_id)
 
-        priced = _cost_for_call(rate_for(pricing, provider, model), uncached_in, cached_in, out_tok)
+        priced = _cost_for_call(rate(provider, model), uncached_in, cached_in, out_tok)
         if priced is None:
             entry["unpriced_records"] += 1
             entry["unpriced_tokens"] += uncached_in + cached_in + out_tok
@@ -498,8 +631,9 @@ def summarize(
     # 1. Mistral Vibe
     if vibe_dir.exists():
         source_path = str(vibe_dir.resolve())
-        sessions = _load_vibe_sessions(vibe_dir)
-        for session_dir in vibe_dir.iterdir():
+        session_dirs = [path for path in _entries(vibe_dir) if path.is_dir()]
+        sessions = _load_vibe_sessions(vibe_dir, session_dirs)
+        for session_dir in session_dirs:
             journal_dir = session_dir / "journal"
             if not journal_dir.is_dir():
                 continue
@@ -507,7 +641,7 @@ def summarize(
             meta = sessions.get(sid) or {}
             model = _vibe_model(sessions, sid)
             recs = []
-            for path in journal_dir.glob("*.jsonl"):
+            for path in _files(journal_dir, "*.jsonl"):
                 try:
                     st = path.stat()
                 except OSError:
@@ -531,7 +665,7 @@ def summarize(
     # 2. Fireworks Nexus (DeepSeek Harness sessions routed to Fireworks)
     if dsh_dir.exists():
         source_path = str(dsh_dir.resolve())
-        for path in dsh_dir.glob("*/*/session.v*.jsonl.zstd"):
+        for path in _dsh_files(dsh_dir):
             try:
                 st = path.stat()
             except OSError:
@@ -552,7 +686,19 @@ def summarize(
                 )
 
     out_buckets = []
-    for entry in buckets.values():
+    entries = list(buckets.values())
+    if len(entries) > MAX_BUCKETS:
+        entries.sort(
+            key=lambda entry: (
+                entry["day"],
+                entry["hourStart"] or "",
+                entry["provider"],
+                entry["model"],
+                entry["sourcePath"],
+            )
+        )
+        entries = entries[:MAX_BUCKETS]
+    for entry in entries:
         cost_source = (
             "unpriced"
             if entry["unpriced_records"] == entry["records"]

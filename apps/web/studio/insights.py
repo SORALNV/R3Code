@@ -252,6 +252,7 @@ def analyze(db, since_ms, until_ms, pricing=None, titles=None):
     threads = {}
     turns_by_thread = {}
     unpriced = 0
+    rate_cache = {}
     for thread_id, title, driver, instance, started_at, completed_at, raw in _thread_rows(db):
         start = _epoch_ms(started_at)
         end = _epoch_ms(completed_at) or start
@@ -268,7 +269,10 @@ def analyze(db, since_ms, until_ms, pricing=None, titles=None):
         model = models[0] if models else None
         if not model:
             continue
-        rate = _rate_for(pricing, driver, instance, model)
+        rate_key = (driver, instance, model)
+        if rate_key not in rate_cache:
+            rate_cache[rate_key] = _rate_for(pricing, driver, instance, model)
+        rate = rate_cache[rate_key]
         if rate is None:
             unpriced += 1
             continue

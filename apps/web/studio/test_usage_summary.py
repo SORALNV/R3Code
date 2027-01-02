@@ -291,6 +291,263 @@ class UsageSummaryTest(unittest.TestCase):
             self.assertEqual(bucket["costSource"], "modelPriced")
             self.assertAlmostEqual(bucket["costUsd"], 0.0054, places=6)
 
+
+    def test_reuses_parsed_logs_and_pricing_until_files_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            vibe = root / "vibe"
+            session = vibe / "sess-1"
+            (session / "journal").mkdir(parents=True)
+            t_ms = 1798680600000
+            (session / "listing-summary.json").write_text(
+                json.dumps({"entry": {"metadata": {"active_model": "m1"}}}),
+                encoding="utf-8",
+            )
+            (session / "journal" / "0001.jsonl").write_text(
+                "\n".join(
+                    [
+                        json.dumps(
+                            {
+                                "type": "core_input",
+                                "payload": {
+                                    "input": {
+                                        "determinism": {"time_unix_ms": t_ms},
+                                        "command": {
+                                            "type": "completion_succeeded",
+                                            "action_id": "a1",
+                                        },
+                                    }
+                                },
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "action_result",
+                                "payload": {
+                                    "action_id": "a1",
+                                    "result": {
+                                        "type": "completion_succeeded",
+                                        "result": {
+                                            "usage": {
+                                                "input_tokens": 100,
+                                                "cached_input_tokens": 40,
+                                                "output_tokens": 10,
+                                            }
+                                        },
+                                    },
+                                },
+                            }
+                        ),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            usage_summary._FILE_CACHE.clear()
+            usage_summary._DIR_CACHE.clear()
+            usage_summary._PRICING_CACHE = (None, None)
+            counts = {"journal": 0, "session": 0}
+            original_journal = usage_summary._parse_vibe_journal
+            original_session = usage_summary._parse_vibe_session
+
+            def journal(path):
+                counts["journal"] += 1
+                return original_journal(path)
+
+            def session_meta(path):
+                counts["session"] += 1
+                return original_session(path)
+
+            kwargs = dict(
+                env_id="env-1",
+                since_day="2026-12-31",
+                until_day="2026-12-31",
+                time_zone="Asia/Tokyo",
+                resolution="day",
+                vibe_root=vibe,
+                dsh_root=root / "dsh",
+                rates_override={
+                    "m1": {
+                        "input_cost_per_token": 1e-6,
+                        "cache_read_input_token_cost": 1e-7,
+                        "output_cost_per_token": 2e-6,
+                    }
+                },
+            )
+            with (
+                patch.object(usage_summary, "_parse_vibe_journal", journal),
+                patch.object(usage_summary, "_parse_vibe_session", session_meta),
+            ):
+                first = usage_summary.summarize(**kwargs)
+                second = usage_summary.summarize(**kwargs)
+            self.assertEqual(counts, {"journal": 1, "session": 1})
+            self.assertEqual(first["buckets"], second["buckets"])
+            self.assertEqual(len(second["buckets"]), 1)
+            journal_path = session / "journal" / "0001.jsonl"
+            journal_path.write_text(
+                journal_path.read_text(encoding="utf-8").replace(
+                    '"output_tokens": 10', '"output_tokens": 20'
+                ),
+                encoding="utf-8",
+            )
+            with (
+                patch.object(usage_summary, "_parse_vibe_journal", journal),
+                patch.object(usage_summary, "_parse_vibe_session", session_meta),
+            ):
+                third = usage_summary.summarize(**kwargs)
+            self.assertEqual(counts, {"journal": 2, "session": 1})
+            self.assertEqual(third["buckets"][0]["totals"]["outputTokens"], 20)
+
+    def test_pricing_cache_reuses_files_until_changed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            rates_path = root / "usage-model-rates.json"
+            settings_path = root / "settings.json"
+            rates_path.write_text(
+                json.dumps(
+                    {
+                        "document": {
+                            "m1": {
+                                "input_cost_per_token": 1e-6,
+                                "output_cost_per_token": 2e-6,
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            settings_path.write_text(
+                json.dumps(
+                    {
+                        "usagePriceOverrides": {
+                            "m2": {
+                                "inputCostPerMillionTokens": 1,
+                                "outputCostPerMillionTokens": 2,
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            usage_summary._FILE_CACHE.clear()
+            usage_summary._PRICING_CACHE = (None, None)
+            calls = {"rates": 0, "overrides": 0}
+            original_rates = usage_summary._load_rates
+            original_overrides = usage_summary._load_price_overrides
+
+            def rates():
+                calls["rates"] += 1
+                return original_rates()
+
+            def overrides():
+                calls["overrides"] += 1
+                return original_overrides()
+
+            with (
+                patch.object(usage_summary.speed, "T3", root),
+                patch.object(usage_summary, "_load_rates", rates),
+                patch.object(usage_summary, "_load_price_overrides", overrides),
+            ):
+                first = usage_summary.load_pricing()
+                second = usage_summary.load_pricing()
+                self.assertIs(second, first)
+                self.assertEqual(calls, {"rates": 1, "overrides": 1})
+                rates_path.write_text(
+                    json.dumps(
+                        {
+                            "document": {
+                                "m1": {
+                                    "input_cost_per_token": 3e-6,
+                                    "output_cost_per_token": 4e-6,
+                                },
+                                "m3": {
+                                    "input_cost_per_token": 5e-6,
+                                    "output_cost_per_token": 6e-6,
+                                },
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                third = usage_summary.load_pricing()
+            self.assertEqual(calls, {"rates": 2, "overrides": 1})
+            self.assertAlmostEqual(
+                third["rates"]["m1"]["input_cost_per_token"], 3e-6
+            )
+            self.assertIn("m2", third["overrides"])
+
+    def test_bounds_usage_buckets_without_removing_logs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            t_ms = 1798680600000
+            for index in range(3):
+                session = root / "vibe" / f"sess-{index}"
+                (session / "journal").mkdir(parents=True)
+                (session / "listing-summary.json").write_text(
+                    json.dumps({"entry": {"metadata": {"active_model": f"m{index}"}}}),
+                    encoding="utf-8",
+                )
+                (session / "journal" / "0001.jsonl").write_text(
+                    "\n".join(
+                        [
+                            json.dumps(
+                                {
+                                    "type": "core_input",
+                                    "payload": {
+                                        "input": {
+                                            "determinism": {"time_unix_ms": t_ms},
+                                            "command": {
+                                                "type": "completion_succeeded",
+                                                "action_id": f"a{index}",
+                                            },
+                                        }
+                                    },
+                                }
+                            ),
+                            json.dumps(
+                                {
+                                    "type": "action_result",
+                                    "payload": {
+                                        "action_id": f"a{index}",
+                                        "result": {
+                                            "type": "completion_succeeded",
+                                            "result": {
+                                                "usage": {
+                                                    "input_tokens": 100,
+                                                    "cached_input_tokens": 0,
+                                                    "output_tokens": 10,
+                                                }
+                                            },
+                                        },
+                                    },
+                                }
+                            ),
+                        ]
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+            usage_summary._FILE_CACHE.clear()
+            usage_summary._DIR_CACHE.clear()
+            usage_summary._PRICING_CACHE = (None, None)
+            with patch.object(usage_summary, "MAX_BUCKETS", 2):
+                summary = usage_summary.summarize(
+                    env_id="env-1",
+                    since_day="2026-12-31",
+                    until_day="2026-12-31",
+                    time_zone="Asia/Tokyo",
+                    resolution="day",
+                    vibe_root=root / "vibe",
+                    dsh_root=root / "dsh",
+                    rates_override={},
+                )
+            self.assertEqual(len(summary["buckets"]), 2)
+            self.assertEqual(summary["sources"][0]["scannedFiles"], 3)
+            for index in range(3):
+                self.assertTrue(
+                    (root / "vibe" / f"sess-{index}" / "journal" / "0001.jsonl").exists()
+                )
+
     def test_prices_prefixed_litellm_models_and_settings_overrides(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
