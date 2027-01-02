@@ -2,7 +2,7 @@ import type { ThemeColors, ThemeDefinition } from "@t3tools/shared/themePalettes
 
 import "./graphiteTheme.css";
 
-export const R3_GRAPHITE_THEME_ID = "r3-graphite";
+const R3_GRAPHITE_THEME_ID = "r3-graphite";
 
 // J3's opaque dark palette mapped onto R3Code's theme roles. Roles J3 does not set
 // use the vivid palette derived from its canvas and accent seeds, matching what the

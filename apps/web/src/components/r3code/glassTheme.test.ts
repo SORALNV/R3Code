@@ -46,7 +46,8 @@ describe("R3 Glass theme", () => {
 
   it("keeps glass surfaces shell-scoped and falls back to opaque colors", () => {
     expect(glassCss).toContain('html[data-theme-id="r3-glass"][data-r3-shell="macos"]');
-    expect(glassCss).toContain("@media (prefers-reduced-transparency: no-preference)");
+    expect(glassCss).toContain("@media not (prefers-reduced-transparency: reduce)");
+    expect(glassCss).toContain(":not([data-r3-reduced-effects])");
     expect(glassCss).toContain("background: transparent !important;");
     expect(glassCss).toContain("rgba(32, 30, 27, 0.55)");
     expect(glassCss).toContain("--color-chart-model:");
@@ -63,9 +64,11 @@ describe("R3 Glass theme", () => {
     expect(indexCss.slice(chartBlock, inlineStart)).toMatch(/@theme\s*\{[^}]*--color-chart-model:/);
   });
 
-  it("frosts its glass surfaces and crowns the header with a specular hairline", () => {
-    expect(glassCss).toContain("--glass-blur: 36px;");
+  it("frosts its glass surfaces with a lighter blur that keeps the same tint", () => {
+    expect(glassCss).toContain("--glass-blur: 20px;");
     expect(glassCss).toContain("--glass-saturation: 1.9;");
+    expect(glassCss).toContain("--glass-opacity: 86%;");
+    expect(glassCss).toContain("blur(16px) saturate(1.8) brightness(1.05)");
     expect(glassCss).toContain("--chat-composer-highlight: rgb(255 255 255 / 8%)");
     expect(glassCss).toContain("box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%)");
   });

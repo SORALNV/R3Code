@@ -1541,6 +1541,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const wantsStackedComposer =
     hasMultilinePrompt ||
     composerImages.length > 0 ||
+    composerFiles.length > 0 ||
+    (activeEditingQueuedAttachments?.length ?? 0) > 0 ||
     // On paste: waiting for compression to finish would move the input twice.
     preparingComposerImages.length > 0;
   // Stay stacked until the input is empty: otherwise the regained width wraps the text back

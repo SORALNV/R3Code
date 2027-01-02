@@ -106,6 +106,8 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { SpeechProviderIcon as CloudSpeechLogo } from "./SpeechProviderIcon";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { VoiceInputSetup } from "../chat/VoiceInputSetup";
+import { VoiceKeyCaptureButton } from "../r3code/voiceKeyCapture";
+import { useVoiceSettings } from "../r3code/voiceSettings";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -1444,6 +1446,7 @@ export function VoiceSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
+  const voiceInput = useVoiceSettings();
   const cleanupEnabled = useCleanupGrant() !== null;
   const settings = useClientSettings();
   const settingsScope = useOptionalSettingsScope();
@@ -1589,6 +1592,26 @@ export function VoiceSettingsPanel() {
         "speech-correction-word": cleanupEnabled ? undefined : "speech-post-processing",
       }}
     >
+      <SettingsSection id="r3-voice-input-section" title={gt`Voice input`}>
+        <SettingsRow
+          {...setting("r3-voice-input")}
+          devicePreference
+          title={gt`Voice input`}
+          control={
+            <Switch
+              aria-label={gt`Voice input`}
+              checked={voiceInput.enabled}
+              onCheckedChange={(checked) => voiceInput.setEnabled(Boolean(checked))}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("r3-voice-input-key")}
+          devicePreference
+          title={gt`Record next key`}
+          control={<VoiceKeyCaptureButton />}
+        />
+      </SettingsSection>
       <SettingsSection id="voice-transcription" title={gt`Transcription`}>
         <SettingsRow
           {...setting("voice-transcription-destination")}

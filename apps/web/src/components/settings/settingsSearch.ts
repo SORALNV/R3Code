@@ -451,6 +451,18 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/appearance",
   },
   {
+    id: "r3-reduced-effects",
+    title: msg("Reduce visual effects"),
+    to: "/settings/appearance",
+    searchTerms: ["battery light power transparency glass blur motion"],
+  },
+  {
+    id: "r3-smooth-text",
+    title: msg("Smooth text"),
+    to: "/settings/appearance",
+    searchTerms: ["fade reveal stream streaming animation motion character by character reply"],
+  },
+  {
     id: "environment-identification",
     title: msg("Environment identification"),
     to: "/settings/appearance",
@@ -753,6 +765,18 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Dictation shortcut"),
     to: "/settings/voice",
     searchTerms: [msg("speech voice keyboard hotkey hold toggle auto")],
+  },
+  {
+    id: "r3-voice-input",
+    title: msg("Voice input"),
+    to: "/settings/voice",
+    searchTerms: ["enabled dictation single key shortcut hotkey microphone toggle"],
+  },
+  {
+    id: "r3-voice-input-key",
+    title: msg("Record next key"),
+    to: "/settings/voice",
+    searchTerms: ["record next key keyboard shortcut key binding right cmd meta"],
   },
   {
     id: "speech-language",

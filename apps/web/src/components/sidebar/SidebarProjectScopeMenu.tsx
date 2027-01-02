@@ -80,7 +80,6 @@ export interface SidebarProjectScopeMenuProps {
   readonly onToggleProjectScopeKey: (key: string) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
-  readonly machineCloudsMenu?: ReactNode;
 }
 
 /**
@@ -103,7 +102,6 @@ export function SidebarProjectScopeMenu({
   onToggleProjectScopeKey,
   onOpenProjectSettings,
   onOpenAddProject,
-  machineCloudsMenu,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
   const selected = environments.filter(
@@ -494,7 +492,6 @@ export function SidebarProjectScopeMenu({
             onChange={onChangeEnvironmentFilter}
           />
         ) : null}
-        {machineCloudsMenu}
       </ComboboxPopup>
     </Combobox>
   );

@@ -26,6 +26,7 @@ import {
 } from "../../threadRoutes";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { useVoiceSettings } from "./voiceSettings";
+import { hasOtherModifier, isModifierKey, isUsableVoiceKey } from "./voiceKeyLogic";
 
 export type VoiceKeySpeech = {
   readonly available: boolean;
@@ -44,14 +45,6 @@ export type VoiceKeyToggleTarget = {
   readonly projectName: string | null;
   readonly label: string | null;
 };
-
-function hasOtherModifier(event: KeyboardEvent, key: string) {
-  if (key !== "MetaLeft" && key !== "MetaRight" && event.metaKey) return true;
-  if (key !== "ControlLeft" && key !== "ControlRight" && event.ctrlKey) return true;
-  if (key !== "AltLeft" && key !== "AltRight" && event.altKey) return true;
-  if (key !== "ShiftLeft" && key !== "ShiftRight" && event.shiftKey) return true;
-  return false;
-}
 
 function isIgnoredTarget(view: Window, target: EventTarget | null) {
   const focused = view.document.activeElement;
@@ -79,6 +72,7 @@ function VoiceKeyListener(props: {
   useEffect(() => {
     const held = new Set<string>();
     let configuredDown: string | null = null;
+    let pendingToggle = false;
     let startedByPress = false;
 
     const cancelStarted = () => {
@@ -87,9 +81,31 @@ function VoiceKeyListener(props: {
       latest.current.speech.cancel();
     };
 
-    const onKeyDown = (event: KeyboardEvent) => {
+    const cancelPending = () => {
+      pendingToggle = false;
+      cancelStarted();
+    };
+
+    const toggle = () => {
       const { speech, disabled, voiceKey } = latest.current;
-      if (!voiceKey || event.isComposing || event.keyCode === 229) return;
+      if (!isUsableVoiceKey(voiceKey)) return;
+      if (speech.state.phase === "recording") {
+        void speech.stop();
+        return;
+      }
+      const canStart =
+        (speech.state.phase === "idle" || speech.state.phase === "error") &&
+        speech.available &&
+        disabled !== true;
+      if (!canStart) return;
+      startedByPress = true;
+      void speech.start();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { voiceKey } = latest.current;
+      if (!isUsableVoiceKey(voiceKey)) return;
+      if (event.isComposing || event.keyCode === 229) return;
       if (isIgnoredTarget(view, event.target)) return;
 
       if (event.code === voiceKey) {
@@ -98,42 +114,40 @@ function VoiceKeyListener(props: {
         if ([...held].some((code) => code !== voiceKey)) return;
         configuredDown = voiceKey;
         held.add(voiceKey);
+        pendingToggle = false;
         startedByPress = false;
-        if (speech.state.phase === "recording") {
-          void speech.stop();
+        if (isModifierKey(voiceKey)) {
+          pendingToggle = true;
           return;
         }
-        const canStart =
-          (speech.state.phase === "idle" || speech.state.phase === "error") &&
-          speech.available &&
-          disabled !== true;
-        if (!canStart) return;
-        startedByPress = true;
-        void speech.start();
+        toggle();
         return;
       }
 
-      held.add(event.code);
-      if (configuredDown !== null) cancelStarted();
+      const code = event.code || event.key;
+      if (code) held.add(code);
+      if (configuredDown !== null) cancelPending();
     };
 
     const onKeyUp = (event: KeyboardEvent) => {
       held.delete(event.code);
-      if (configuredDown === event.code) {
-        configuredDown = null;
-        startedByPress = false;
+      if (configuredDown !== event.code) return;
+      configuredDown = null;
+      if (pendingToggle) {
+        pendingToggle = false;
+        toggle();
       }
+      startedByPress = false;
     };
 
     const onPointerDown = () => {
-      if (configuredDown !== null) cancelStarted();
+      if (configuredDown !== null) cancelPending();
     };
 
     const onBlur = () => {
-      if (configuredDown !== null) cancelStarted();
+      cancelPending();
       held.clear();
       configuredDown = null;
-      startedByPress = false;
     };
 
     view.addEventListener("keydown", onKeyDown, true);

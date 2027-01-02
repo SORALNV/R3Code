@@ -2,7 +2,7 @@ import type { ThemeColors, ThemeDefinition } from "@t3tools/shared/themePalettes
 
 import "./glassTheme.css";
 
-export const R3_GLASS_THEME_ID = "r3-glass";
+const R3_GLASS_THEME_ID = "r3-glass";
 
 // J3 Glass's warm dark palette mapped onto R3Code's theme roles. These opaque
 // values are the browser and reduced-transparency fallback; the shell block in

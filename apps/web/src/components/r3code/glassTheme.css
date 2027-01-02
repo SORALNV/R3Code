@@ -78,9 +78,9 @@ html[data-theme-id="r3-glass"]:is(.dark, .dark *) {
   --app-scrollbar-thumb-hover: rgb(255 255 255 / 28%);
 }
 
-/* Glass surfaces only inside the macOS shell and only when the user allows transparency. */
-@media (prefers-reduced-transparency: no-preference) {
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"] {
+/* Keep the opaque palette with macOS Reduce Transparency or low-effects mode. */
+@media not (prefers-reduced-transparency: reduce) {
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects]) {
     --app-theme-canvas: rgba(32, 30, 27, 0.55) !important;
     --app-theme-chrome: rgba(32, 30, 27, 0.58) !important;
     --app-theme-toolbar: rgba(32, 30, 27, 0.5) !important;
@@ -108,36 +108,40 @@ html[data-theme-id="r3-glass"]:is(.dark, .dark *) {
     --app-theme-terminal-selection-background: rgba(68, 80, 94, 0.6) !important;
     --glass-opacity: 86%;
     /* The liquid part: every glass surface (composer card, banners, dialogs,
-       popovers) frosts what moves behind it and picks up its color. */
-    --glass-blur: 36px;
+     popovers) frosts what moves behind it and picks up its color. The tint
+     and saturation keep the same look at a cheaper blur radius. */
+    --glass-blur: 20px;
     --glass-saturation: 1.9;
     /* Specular edges: the composer card wears a bright rim, not a dark inset. */
     --chat-composer-highlight: rgb(255 255 255 / 8%) !important;
     --chat-composer-outline: rgb(255 255 255 / 14%) !important;
   }
 
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"],
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"] body,
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"] #root {
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects]),
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects]) body,
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects]) #root {
     background: transparent !important;
   }
 
   /* The header and the sidebar frost the vibrancy behind them, so they read as
-     glass rails instead of flat tinted rectangles. */
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"] [data-chat-header],
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"] .bg-sidebar {
-    -webkit-backdrop-filter: blur(28px) saturate(1.8) brightness(1.05);
-    backdrop-filter: blur(28px) saturate(1.8) brightness(1.05);
+   glass rails instead of flat tinted rectangles. */
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects])
+    [data-chat-header],
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects]) .bg-sidebar {
+    -webkit-backdrop-filter: blur(16px) saturate(1.8) brightness(1.05);
+    backdrop-filter: blur(16px) saturate(1.8) brightness(1.05);
   }
 
   /* Light comes from above: a bright hairline crowns the header. */
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"] [data-chat-header] {
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects])
+    [data-chat-header] {
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
   }
 
   /* The telemetry bar stays solid: timeline text scrolling behind it must
-     never bleed through the vibrancy-tinted canvas. */
-  html[data-theme-id="r3-glass"][data-r3-shell="macos"] [data-slot="composer-telemetry"] {
+   never bleed through the vibrancy-tinted canvas. */
+  html[data-theme-id="r3-glass"][data-r3-shell="macos"]:not([data-r3-reduced-effects])
+    [data-slot="composer-telemetry"] {
     background: rgb(38, 35, 32) !important;
   }
 }

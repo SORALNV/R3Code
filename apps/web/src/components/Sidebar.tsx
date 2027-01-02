@@ -281,8 +281,6 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import { VoiceInputSettingsMenu } from "./r3code/VoiceInputSettingsMenu";
-import { SmoothTextSettingsMenu } from "./r3code/SmoothTextSettingsMenu";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -3840,12 +3838,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onToggleProjectScopeKey={toggleProjectScopeKey}
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
-                  machineCloudsMenu={
-                    <>
-                      <SmoothTextSettingsMenu />
-                      <VoiceInputSettingsMenu />
-                    </>
-                  }
                 />
               }
               onNewThread={handleNewThreadClick}

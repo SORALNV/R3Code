@@ -100,6 +100,9 @@ describe("searchSettings", () => {
       expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
     );
     expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
+    expect(ids("smooth text")).toContain("r3-smooth-text");
+    expect(ids("voice input")).toContain("r3-voice-input");
+    expect(ids("record next key")).toContain("r3-voice-input-key");
     expect(ids("checkouts")).toContain("project-overview");
     expect(ids("browsing")).toEqual(
       expect.arrayContaining([

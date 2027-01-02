@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
 
-import { useMediaQuery } from "../../hooks/useMediaQuery";
 import {
   SMOOTH_TEXT_FADE_CHARS,
   SMOOTH_TEXT_THROTTLE_MS,
@@ -16,6 +15,7 @@ const HIGHLIGHT_NAMES = [
   "r3code-smooth-fade-3",
 ] as const;
 const MARKER = "data-smooth-text";
+const SKIPPED_TAGS: ReadonlySet<string> = new Set(["PRE", "CODE", "A"]);
 const FADE_BANDS = 3;
 const SPEED_SMOOTHING_SECONDS = 0.12;
 const MAX_FRAME_SECONDS = 0.1;
@@ -67,10 +67,20 @@ function windowHighlights(view: OwnerWindow): HighlightRegistry | null {
 
 function readTexts(element: HTMLElement) {
   const texts: TextSpan[] = [];
-  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const walker = element.ownerDocument.createTreeWalker(
+    element,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+        return SKIPPED_TAGS.has((node as Element).tagName)
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP;
+      },
+    },
+  );
   let total = 0;
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    if (node.nodeType !== Node.TEXT_NODE) continue;
     const text = node as Text;
     if (text.data.length === 0) continue;
     texts.push({ node: text, start: total });
@@ -127,9 +137,20 @@ function clearTrailing(entry: Entry) {
   entry.trailingTimer = undefined;
 }
 
+function disposeWindowState(state: WindowState) {
+  if (state.frame !== 0) {
+    state.view.cancelAnimationFrame(state.frame);
+    state.frame = 0;
+  }
+  for (const name of HIGHLIGHT_NAMES) state.registry.delete(name);
+  state.view.document.removeEventListener("visibilitychange", state.onVisibility);
+  if (windowStates.get(state.view) === state) windowStates.delete(state.view);
+}
+
 function paintWindow(state: WindowState): boolean {
   for (const layer of state.layers) layer.clear();
   let active = false;
+  const finished: Entry[] = [];
   for (const entry of state.entries) {
     if (entry.total > 0 && entry.written < entry.total + SMOOTH_TEXT_FADE_CHARS) {
       active = true;
@@ -138,12 +159,26 @@ function paintWindow(state: WindowState): boolean {
     } else {
       if (entry.element.hasAttribute(MARKER)) entry.element.removeAttribute(MARKER);
       clearTrailing(entry);
+      if (entry.done && entry.written >= entry.total + SMOOTH_TEXT_FADE_CHARS) {
+        finished.push(entry);
+      }
     }
+  }
+  for (const entry of finished) {
+    entries.delete(entry.element);
+    state.entries.delete(entry);
   }
   if (active) {
     HIGHLIGHT_NAMES.forEach((name, index) => state.registry.set(name, state.layers[index]!));
   } else {
     for (const name of HIGHLIGHT_NAMES) state.registry.delete(name);
+  }
+  if (state.entries.size === 0) {
+    disposeWindowState(state);
+    if (entries.size === 0 && currentThreadKey === null) {
+      seenIds.clear();
+      settling = false;
+    }
   }
   return active;
 }
@@ -215,10 +250,7 @@ function applySpeed(entry: Entry, grew: boolean, snap: boolean) {
 
 function syncEntry(entry: Entry, streaming: boolean, text: string) {
   const done = !streaming;
-  if (text === entry.lastText && done === entry.done) {
-    if (entry.state.frame === 0) paintWindow(entry.state);
-    return;
-  }
+  if (text === entry.lastText && done === entry.done) return;
   entry.lastText = text;
   const { texts, total } = readTexts(entry.element);
   const previousTotal = entry.total;
@@ -230,11 +262,18 @@ function syncEntry(entry: Entry, streaming: boolean, text: string) {
   if (entry.view.document.hidden) {
     entry.written = total + SMOOTH_TEXT_FADE_CHARS;
     clearTrailing(entry);
-    if (entry.state.frame === 0) paintWindow(entry.state);
+    if (entry.state.frame !== 0) {
+      entry.view.cancelAnimationFrame(entry.state.frame);
+      entry.state.frame = 0;
+    }
+    paintWindow(entry.state);
     return;
   }
   if (!grew && !doneChanged) {
-    if (entry.state.frame === 0) paintWindow(entry.state);
+    if (entry.written < entry.total + SMOOTH_TEXT_FADE_CHARS) {
+      paintWindow(entry.state);
+      ensureLoop(entry.state);
+    }
     return;
   }
   const oldWritten = entry.written;
@@ -270,28 +309,14 @@ function detachEntry(element: HTMLElement, expected?: Entry) {
   state.entries.delete(entry);
   clearTrailing(entry);
   entry.element.removeAttribute(MARKER);
-  if (state.entries.size === 0) {
-    if (state.frame !== 0) {
-      state.view.cancelAnimationFrame(state.frame);
-      state.frame = 0;
-    }
-    for (const name of HIGHLIGHT_NAMES) state.registry.delete(name);
-    state.view.document.removeEventListener("visibilitychange", state.onVisibility);
-    windowStates.delete(state.view);
-  } else {
-    paintWindow(state);
-  }
-  if (entries.size === 0 && currentThreadKey === null) {
-    seenIds.clear();
-    settling = false;
-  }
+  paintWindow(state);
 }
 
 function resetEntries() {
   for (const entry of entries.values()) detachEntry(entry.element, entry);
 }
 
-export function noteSmoothTextThread(threadKey: string | null) {
+function noteSmoothTextThread(threadKey: string | null) {
   if (threadKey === currentThreadKey) return;
   threadEpoch += 1;
   resetEntries();
@@ -314,26 +339,27 @@ function attachSmoothText(
 ): () => void {
   const view = element.ownerDocument.defaultView;
   if (view === null) return () => {};
-  const state = getWindowState(view);
-  if (state === null) return () => {};
   detachEntry(element);
   const existing =
     settling ||
     (options.messageId !== undefined && seenIds.has(options.messageId)) ||
     !options.streaming;
   if (options.messageId !== undefined) seenIds.add(options.messageId);
+  if (existing) return () => {};
+  const state = getWindowState(view);
+  if (state === null) return () => {};
   const { texts, total } = readTexts(element);
   const now = view.performance.now();
   const done = !options.streaming;
-  const speed = smoothTextSpeed({ remaining: existing ? 0 : total, intervalMs: null, done });
-  const hidden = !existing && total > 0 && !view.document.hidden;
+  const speed = smoothTextSpeed({ remaining: total, intervalMs: null, done });
+  const animate = total > 0 && !view.document.hidden;
   const entry: Entry = {
     element,
     view,
     state,
     texts,
     total,
-    written: hidden ? 0 : total + SMOOTH_TEXT_FADE_CHARS,
+    written: animate ? 0 : total + SMOOTH_TEXT_FADE_CHARS,
     speed,
     targetSpeed: speed,
     receivedAt: now,
@@ -374,8 +400,7 @@ export function SmoothTextReveal(props: {
 }) {
   const { targetRef, text, streaming, messageId, threadKey } = props;
   const [enabled] = useSmoothTextEnabled();
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const active = enabled && !reducedMotion;
+  const active = enabled;
   const streamingRef = useRef(streaming);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the latest streaming prop to the attach effect
   useLayoutEffect(() => {

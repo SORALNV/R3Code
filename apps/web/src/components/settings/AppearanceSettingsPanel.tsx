@@ -39,6 +39,7 @@ import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
+import { useReducedEffects, useSmoothTextEnabled } from "../r3code/smoothTextSettings";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -95,6 +96,8 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
 
 export function AppearanceSettingsPanel() {
   const searchableSetting = useSearchableSetting();
+  const [reducedEffects, setReducedEffects] = useReducedEffects();
+  const [smoothTextEnabled, setSmoothTextEnabled] = useSmoothTextEnabled();
   const {
     appearanceMode,
     refreshTheme,
@@ -421,6 +424,32 @@ export function AppearanceSettingsPanel() {
                 updateSettings({ mathRenderingEnabled: Boolean(checked) })
               }
               aria-label={gt`Render math`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("r3-reduced-effects")}
+          title={gt`Reduce visual effects`}
+          description={gt`Use opaque surfaces in R3 Glass and turn off text animations to save power.`}
+          devicePreference
+          control={
+            <Switch
+              checked={reducedEffects}
+              onCheckedChange={setReducedEffects}
+              aria-label={gt`Reduce visual effects`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("r3-smooth-text")}
+          title={gt`Smooth text`}
+          devicePreference
+          control={
+            <Switch
+              disabled={reducedEffects}
+              checked={smoothTextEnabled}
+              onCheckedChange={(checked) => setSmoothTextEnabled(Boolean(checked))}
+              aria-label={gt`Smooth text`}
             />
           }
         />

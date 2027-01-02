@@ -106,7 +106,7 @@ const SLIDE_GAP = 64;
 const LOAD_GRACE_MS = 250;
 
 /** Thumbnails of the same series, in order: the shown image returns to its own. */
-export function siblingThumbnails(thumbnail: HTMLElement, count: number): HTMLElement[] {
+function siblingThumbnails(thumbnail: HTMLElement, count: number): HTMLElement[] {
   let scope: HTMLElement | null = thumbnail;
   for (let depth = 0; scope && depth < 8; depth += 1, scope = scope.parentElement) {
     const images = [...scope.querySelectorAll("img")];
