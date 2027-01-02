@@ -73,7 +73,7 @@ codesign --force --sign "$identity" "$resources/apple-speech/t3-apple-speech"
 codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$image/Applications"
-hdiutil create -quiet -srcfolder "$image" -volname R3Code -format UDZO "$stage/R3Code.dmg"
+hdiutil create -quiet -srcfolder "$image" -volname R3Code -format UDZO -imagekey zlib-level=9 "$stage/R3Code.dmg"
 hdiutil verify -quiet "$stage/R3Code.dmg"
 if [[ -d target/bundle/R3Code.app ]]; then mv target/bundle/R3Code.app "$stage/previous.app"; fi
 mv "$app" target/bundle/
