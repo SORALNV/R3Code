@@ -151,7 +151,7 @@ const readStudioHealth = (origin: string) =>
         catch: (cause) => new StudioError({ cause }),
       }).pipe(Effect.timeout(5_000));
 
-export const studioHealthAtom = Atom.family((origin: string) =>
+const studioHealthAtom = Atom.family((origin: string) =>
   Atom.make(readStudioHealth(origin)).pipe(
     Atom.setIdleTTL(60_000),
     Atom.withLabel("r3code:studio-health"),

@@ -31,7 +31,7 @@ const recordsOf = (thread: ScopedThreadRef) =>
 /** The thread's agents and theirs, read from each agent's own thread. */
 export function useAgentTree(thread: ScopedThreadRef) {
   const { environmentId, threadId } = thread;
-  // The root's live outline already carries its subagents; only child threads need a records read.
+  // Skip the root RPC only when its history and agent payloads are complete.
   const atom = Atom.make((get) => {
     const root = { environmentId, threadId };
     const read = new Map<string, ReturnType<typeof recordsOf>>();
@@ -40,14 +40,20 @@ export function useAgentTree(thread: ScopedThreadRef) {
     let failed = false;
     const tree = collectAgents(root, (ref) => {
       const isRoot = threadKeyOf(ref) === threadKeyOf(root);
-      if (isRoot) {
-        const outline = get(environmentThreadDetails.threadOutlineAtom(root));
-        if (!outline) loading = true;
-        return outline?.projection.subagents ?? [];
+      const outline = isRoot ? get(environmentThreadDetails.threadOutlineAtom(root)) : null;
+      const live = outline?.projection.subagents ?? [];
+      if (outline) {
+        const history = get(environmentThreadDetails.historyAtom(root));
+        if (
+          !history.hasMoreHistory &&
+          !history.gaps?.length &&
+          !live.some((agent) => agent.promptOmitted || agent.resultOmitted)
+        )
+          return live;
       }
       if (get(environmentPresentations.connectionPhaseAtom(ref.environmentId)) !== "connected") {
         unavailable.add(ref.environmentId);
-        return null;
+        return isRoot ? live : null;
       }
       const query = recordsOf(ref);
       read.set(threadKeyOf(ref), query);
@@ -55,7 +61,7 @@ export function useAgentTree(thread: ScopedThreadRef) {
       const fetched = Option.getOrNull(AsyncResult.value(result))?.subagents;
       if (AsyncResult.isFailure(result)) failed = true;
       else if (!fetched) loading = true;
-      return mergeAgents(fetched ?? [], []);
+      return mergeAgents(fetched ?? [], live);
     });
     return { ...tree, read, loading, failed, unavailable: unavailable.size > 0 };
   });

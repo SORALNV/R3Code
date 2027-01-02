@@ -81,7 +81,9 @@ export function Agents({
   }, [rows.length, view]);
 
   const running = rows.filter((row) => isAgentActive(row.agent)).length;
-  const tick = useStableCallback(() => setClock(Date.now()));
+  const tick = useStableCallback(() => {
+    if (document.visibilityState === "visible") setClock(Date.now());
+  });
   const refresh = useStableCallback((keys: Iterable<string>) => {
     for (const key of keys) {
       const query = read.get(key);
