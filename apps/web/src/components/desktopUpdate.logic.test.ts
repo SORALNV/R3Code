@@ -4,6 +4,8 @@ import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateActionError,
+  getDesktopUpdateReleaseHistoryUrl,
+  getDesktopUpdateReleaseUrl,
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
@@ -99,5 +101,22 @@ describe("desktop update button state", () => {
       downloadedVersion: "1.1.0",
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
+  });
+});
+
+describe("desktop update release links", () => {
+  it("uses r3code-v tags for R3Code releases", () => {
+    expect(getDesktopUpdateReleaseUrl("0.2.8", "SORALNV/R3Code")).toBe(
+      "https://github.com/SORALNV/R3Code/releases/tag/r3code-v0.2.8",
+    );
+    expect(getDesktopUpdateReleaseHistoryUrl("SORALNV/R3Code")).toBe(
+      "https://github.com/SORALNV/R3Code/releases",
+    );
+  });
+
+  it("keeps official v tags for T3 Code releases", () => {
+    expect(getDesktopUpdateReleaseUrl("1.2.3", "pingdotgg/t3code")).toBe(
+      "https://github.com/pingdotgg/t3code/releases/tag/v1.2.3",
+    );
   });
 });

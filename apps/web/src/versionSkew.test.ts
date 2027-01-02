@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
+const runtime = vi.hoisted(() => ({ r3: null as null | object }));
 vi.mock("./branding", () => branding);
+vi.mock("./components/r3code/runtime", () => ({
+  get r3() {
+    return runtime.r3;
+  },
+}));
 import {
   isServerSelfUpdateBlocked,
   manualServerUpdateCommand,
+  resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   resolveVersionMismatch,
 } from "./versionSkew";
@@ -37,6 +44,7 @@ describe("versionSkew", () => {
   });
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
+    runtime.r3 = null;
   });
 
   it("returns a mismatch when the server is behind the client", () => {
@@ -65,8 +73,28 @@ describe("versionSkew", () => {
     },
   );
 
-  it("blocks server self-update even when the server advertises a capability", () => {
+  it("also protects the server when the fork runs as a custom frontend", () => {
     expect(isServerSelfUpdateBlocked()).toBe(true);
+    const config = {
+      environment: {
+        environmentId: "env-test",
+        label: "Test server",
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: "0.0.33",
+        capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" },
+      },
+      settings: { continueThreadsAfterServerUpdate: false },
+    } as never;
+    expect(resolveServerSelfUpdateCapability(config)).toBeNull();
+    expect(resolveServerConfigVersionMismatch(config)).not.toBeNull();
+  });
+
+  it("blocks server self-update and manual commands in R3Code", () => {
+    runtime.r3 = {};
+    expect(isServerSelfUpdateBlocked()).toBe(true);
+    expect(
+      manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" }),
+    ).toBeNull();
     for (const capability of ["boot-service", "desktop-managed"] as const) {
       expect(
         resolveServerSelfUpdateCapability({
@@ -81,5 +109,17 @@ describe("versionSkew", () => {
         } as never),
       ).toBeNull();
     }
+    expect(
+      resolveServerConfigVersionMismatch({
+        environment: {
+          environmentId: "env-test",
+          label: "Test server",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.33",
+          capabilities: { repositoryIdentity: true },
+        },
+        settings: { continueThreadsAfterServerUpdate: false },
+      } as never),
+    ).toBeNull();
   });
 });

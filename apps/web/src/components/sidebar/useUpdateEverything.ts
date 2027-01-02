@@ -19,6 +19,7 @@ import {
   type ProviderUpdateRunOutcome,
 } from "@t3tools/client-runtime/provider-update-all";
 import { useProviderUpdates, useUncheckedProvidersNote } from "../ProviderUpdatesAction";
+import { r3 } from "../r3code/runtime";
 import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
 import {
   type ChannelSwitchRelease,
@@ -74,25 +75,29 @@ export function useUpdateEverything(
   const { environments } = useEnvironments();
   const resolve = useMessages();
   const appVersion = useRunningAppVersion();
+  const r3Code = r3 !== null;
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
   const sessionStates = useAtomValue(environmentSessionStatesAtom(environmentIds));
   const updateStates = useAtomValue(environmentUpdateStatesAtom(environmentIds));
-  const machines = environments.map((environment, index) => ({
-    environmentId: environment.environmentId,
-    label: environment.label,
-    serverConfig: environment.serverConfig,
-    connected: environment.connection.phase === "connected",
-    connectionError: connectionErrorText(environment.connection, resolve),
-    turnedOff: !environment.entry.enabled,
-    hostedByThisApp: isHostedByThisApp(environment),
-    canMaintain: canUpdateServer(sessionStates[index]!),
-    updateState: updateStates[index]!,
-  }));
+  const machines = r3Code
+    ? []
+    : environments.map((environment, index) => ({
+        environmentId: environment.environmentId,
+        label: environment.label,
+        serverConfig: environment.serverConfig,
+        connected: environment.connection.phase === "connected",
+        connectionError: connectionErrorText(environment.connection, resolve),
+        turnedOff: !environment.entry.enabled,
+        hostedByThisApp: isHostedByThisApp(environment),
+        canMaintain: canUpdateServer(sessionStates[index]!),
+        updateState: updateStates[index]!,
+      }));
   // Servers follow the registry only when this app updates in the same run, so they never move
   // ahead of it. Preview builds have no registry track. A managed fleet can install from an update
   // mirror that trails the registry, so it keeps the version this app found.
   const registry = useAtomValue(
     lookUpNewest &&
+      !r3Code &&
       localUpdateVersion !== null &&
       cliReleaseChannelOf(appVersion) !== "preview" &&
       machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
@@ -107,16 +112,21 @@ export function useUpdateEverything(
     targets: servers,
     skipped,
     hasRefusal,
-  } = channelSwitch
-    ? { ...collectChannelSwitchTargets(machines, channelSwitch, resolve), hasRefusal: false }
-    : collectServerUpdateTargets(machines, targetVersion, resolve);
+  } = r3Code
+    ? { targets: [], skipped: [], hasRefusal: false }
+    : channelSwitch
+      ? { ...collectChannelSwitchTargets(machines, channelSwitch, resolve), hasRefusal: false }
+      : collectServerUpdateTargets(machines, targetVersion, resolve);
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);
-  const restarts = collectRestartingMachines(machines, moving, localUpdateVersion !== null);
+  const fleetLocalUpdateVersion = r3Code ? null : localUpdateVersion;
+  const restarts = collectRestartingMachines(machines, moving, fleetLocalUpdateVersion !== null);
   const providerUpdates = useProviderUpdates();
   // A track switch moves app and servers only; provider updates stay a separate choice.
-  const providers = channelSwitch ? { machines: [], updateAll: async () => [] } : providerUpdates;
-  const uncheckedProvidersNote = useUncheckedProvidersNote();
+  const providers =
+    r3Code || channelSwitch ? { machines: [], updateAll: async () => [] } : providerUpdates;
+  const uncheckedProviders = useUncheckedProvidersNote();
+  const uncheckedProvidersNote = r3Code ? null : uncheckedProviders;
   const updateServer = useServerUpdate();
   const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
     reportFailure: false,
@@ -124,7 +134,7 @@ export function useUpdateEverything(
 
   const view = describeUpdateEverything(
     {
-      localVersion: localUpdateVersion,
+      localVersion: fleetLocalUpdateVersion,
       localMachines: machines.filter((machine) => machine.hostedByThisApp),
       servers: moving,
       skipped,
@@ -182,7 +192,7 @@ export function useUpdateEverything(
           providerFailure: null,
         });
       }
-      const localVersion = installLocal ? localUpdateVersion : null;
+      const localVersion = installLocal ? fleetLocalUpdateVersion : null;
       setUpdateEverythingRun(() => ({
         ...(channelSwitch ? { trackSwitch: true } : {}),
         localVersion,

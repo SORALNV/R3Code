@@ -111,9 +111,9 @@ describe("resolveFleetTargetVersion", () => {
 });
 
 describe("collectServerUpdateTargets", () => {
-  it("skips every server as needing a manual update when server self-update is blocked", () => {
+  it("offers no server updates or manual fallbacks in R3Code", () => {
     blocked.value = true;
-    const { targets, skipped } = collectServerUpdateTargets(
+    const { targets, skipped, hasRefusal } = collectServerUpdateTargets(
       [
         machine("service", "0.0.40", "boot-service"),
         machine("desktop", "0.0.40", "desktop-managed"),
@@ -122,10 +122,8 @@ describe("collectServerUpdateTargets", () => {
     );
 
     expect(targets).toEqual([]);
-    expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
-      ["service", "needs a manual update"],
-      ["desktop", "needs a manual update"],
-    ]);
+    expect(skipped).toEqual([]);
+    expect(hasRefusal).toBe(false);
   });
 
   it("updates remote servers that can move to the target and names every skipped one", () => {
@@ -195,7 +193,7 @@ describe("collectChannelSwitchTargets", () => {
     },
   });
 
-  it("skips every server as needing a manual update when server self-update is blocked", () => {
+  it("offers no channel-switch server updates or manual fallbacks in R3Code", () => {
     blocked.value = true;
     const stable = { channel: "latest" as const, version: "0.1.3", databaseMigration: 69 };
     const { targets, skipped } = collectChannelSwitchTargets(
@@ -207,10 +205,7 @@ describe("collectChannelSwitchTargets", () => {
     );
 
     expect(targets).toEqual([]);
-    expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
-      ["old-service", "needs a manual update"],
-      ["linux-desktop", "needs a manual update"],
-    ]);
+    expect(skipped).toEqual([]);
   });
 
   it("moves nightly hosts to stable only when stable knows their database", () => {

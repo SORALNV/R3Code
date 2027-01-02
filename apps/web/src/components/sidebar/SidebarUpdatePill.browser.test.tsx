@@ -147,6 +147,7 @@ describe("SidebarUpdatePill update everything", () => {
   });
 
   it("avoids an empty 0-machine table and disables Update when only skipped machines remain", async () => {
+    using _bridge = stubGlobal("desktopBridge", {});
     setup(null, {
       hasUpdates: true,
       rows: [
@@ -243,6 +244,7 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     ["one update button", "up-to-date", 6],
     ["the manual update notice and Update everything", "manual", 7],
   ] as const)("keeps every button inside with %s", async (_, status, count) => {
+    using _bridge = stubGlobal("desktopBridge", {});
     await page.viewport(1280, 800);
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
     await using screen = await render(
@@ -271,7 +273,19 @@ describe("SidebarUpdatePill in R3Code", () => {
       currentVersion: "0.2.7",
       availableVersion: null,
     };
-    setup(idle, { isElectron: false });
+    setup(idle, {
+      isElectron: false,
+      hasUpdates: true,
+      rows: [
+        {
+          environmentId: null,
+          label: "Host",
+          app: "server",
+          skipped: "needs a manual update",
+          providers: ["Codex"],
+        },
+      ],
+    });
     const checked: DesktopUpdateState = {
       ...idle,
       status: "available",
@@ -328,6 +342,8 @@ describe("SidebarUpdatePill in R3Code", () => {
         name: /Update 0\.2\.8 downloaded\. Click to restart and install/,
       }),
     );
+    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    expect(install).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: "Confirm" }));
     await expect.poll(() => installedVersion).toBe("0.2.8");
   });

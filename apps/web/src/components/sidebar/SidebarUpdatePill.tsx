@@ -307,7 +307,11 @@ function SidebarUpdateControl() {
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
   const [isActionPending, setIsActionPending] = useState(false);
   const [providerCheck, setProviderCheck] = useState<"button" | "dialog" | null>(null);
-  const isCheckingProviders = providerCheck === "button";
+  const isR3CodeAppUpdate =
+    r3codeUpdateBridge !== undefined &&
+    typeof window !== "undefined" &&
+    window.desktopBridge === undefined;
+  const isCheckingProviders = !isR3CodeAppUpdate && providerCheck === "button";
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [checkAnimationKey, setCheckAnimationKey] = useState(0);
   const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
@@ -339,31 +343,37 @@ function SidebarUpdateControl() {
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
   // A ready installer stays on the version the user confirmed. Only a download refreshes the feed.
   const everything = useUpdateEverything(
-    localUpdateVersion,
+    isR3CodeAppUpdate ? null : localUpdateVersion,
     undefined,
-    isConfirmingEverything && action === "download",
+    !isR3CodeAppUpdate && isConfirmingEverything && action === "download",
   );
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
   // With nothing else to update, the button still opens the dialog that says why a server is behind.
   const showsRefusalOnly =
-    everything.hasRefusedServer && !everything.hasUpdates && action === "none";
-  const runsEverything = (everything.hasUpdates || showsRefusalOnly) && !isDownloading;
+    !isR3CodeAppUpdate &&
+    everything.hasRefusedServer &&
+    !everything.hasUpdates &&
+    action === "none";
+  const runsEverything =
+    !isR3CodeAppUpdate && (everything.hasUpdates || showsRefusalOnly) && !isDownloading;
   // A local update alone still confirms through the dialog when it would leave servers behind.
   const confirmsEverything =
-    runsEverything ||
-    (localUpdateVersion !== null &&
-      !isDownloading &&
-      everything.rows.some((row) => row.skipped !== null));
+    !isR3CodeAppUpdate &&
+    (runsEverything ||
+      (localUpdateVersion !== null &&
+        !isDownloading &&
+        everything.rows.some((row) => row.skipped !== null)));
   const run = useUpdateEverythingRun();
-  const isRunningEverything = run !== null;
+  const visibleRun = isR3CodeAppUpdate ? null : run;
+  const isRunningEverything = visibleRun !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
     isAnimationLatched: isCheckAnimationLatched,
     isChecking: updateStatus === "checking" || isCheckingProviders,
     prefersReducedMotion,
   });
   const showIdleUpdateButton =
-    r3codeUpdateBridge !== undefined &&
+    isR3CodeAppUpdate &&
     state?.enabled === true &&
     state.status !== "manual" &&
     action === "none" &&
@@ -371,7 +381,7 @@ function SidebarUpdateControl() {
   const { iconStatus, showUpdateDetails, showUpdateIconState } = resolveSidebarUpdatePresentation({
     action,
     showsEverything: runsEverything,
-    run,
+    run: visibleRun,
     isDownloading,
     showCheckIcon,
     showIdleArrow: showIdleUpdateButton,
@@ -415,6 +425,52 @@ function SidebarUpdateControl() {
   const handleAction = async () => {
     const bridge = getDesktopUpdateBridge();
     if (isInteractionDisabled) return;
+
+    if (isR3CodeAppUpdate) {
+      if (!bridge || !state) return;
+      setIsActionPending(true);
+      if (action === "download") {
+        void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
+          setIsActionPending(false),
+        );
+        return;
+      }
+      if (action === "install") {
+        setReleaseNotesOpen(false);
+        void confirmAndInstallLocalUpdate(bridge, state).finally(() => setIsActionPending(false));
+        return;
+      }
+      if (!prefersReducedMotion) {
+        setIsCheckAnimationLatched(true);
+        setCheckAnimationKey((key) => key + 1);
+      }
+      void bridge
+        .checkForUpdate()
+        .then((result) => {
+          if (result.checked) return;
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`Could not check for updates`,
+              description:
+                updatesDenial ??
+                result.state.message ??
+                gt`Automatic updates are not available in this build.`,
+            }),
+          );
+        })
+        .catch((error) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`Could not check for updates`,
+              description: thrownErrorMessage(error, messages) ?? gt`Update check failed.`,
+            }),
+          );
+        })
+        .finally(() => setIsActionPending(false));
+      return;
+    }
 
     if (confirmsEverything) {
       // A screen reader's press can move focus to the dialog without Base UI closing the popover.
@@ -483,6 +539,7 @@ function SidebarUpdateControl() {
   };
 
   const runEverything = async () => {
+    if (isR3CodeAppUpdate) return;
     if (!everything.hasUpdates && localUpdateVersion === null) return;
     const bridge = getDesktopUpdateBridge();
     setIsConfirmingEverything(false);
@@ -526,7 +583,9 @@ function SidebarUpdateControl() {
   };
 
   const manualVersion =
-    state?.status === "manual" && !updatesDenial ? state.availableVersion : null;
+    !isR3CodeAppUpdate && state?.status === "manual" && !updatesDenial
+      ? state.availableVersion
+      : null;
   const confirmDialog = (
     <UpdateEverythingDialog
       open={isConfirmingEverything}
@@ -555,7 +614,7 @@ function SidebarUpdateControl() {
   const canRetryUpdateCheck =
     getDesktopUpdateBridge() !== undefined &&
     state?.enabled === true &&
-    (state.status === "error" || providerCheckFailed) &&
+    (state.status === "error" || (!isR3CodeAppUpdate && providerCheckFailed)) &&
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
@@ -570,9 +629,9 @@ function SidebarUpdateControl() {
       />
     );
 
-    if (run !== null) {
+    if (visibleRun !== null) {
       const local: UpdateRunLocalState =
-        run.localVersion === null
+        visibleRun.localVersion === null
           ? null
           : state?.status === "downloading"
             ? { status: "downloading", percent: state.downloadPercent }
@@ -583,11 +642,11 @@ function SidebarUpdateControl() {
           className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
         >
           <SidebarUpdateCapsule
-            run={run}
+            run={visibleRun}
             current={everything.machines}
             local={local}
             icon={statusIcon}
-            {...(run.localVersion === null &&
+            {...(visibleRun.localVersion === null &&
             action === "install" &&
             localUpdateVersion !== null &&
             getDesktopUpdateBridge()
@@ -744,7 +803,7 @@ function SidebarUpdateControl() {
 
   return (
     <>
-      {manualVersion && state && !run ? (
+      {manualVersion && state && !visibleRun ? (
         <ManualUpdateNotice version={manualVersion} channel={state.channel} />
       ) : null}
       {control}

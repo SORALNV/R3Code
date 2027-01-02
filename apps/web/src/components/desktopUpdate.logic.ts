@@ -9,11 +9,13 @@ import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
 import { r3 } from "./r3code/runtime";
+import { r3codeUpdateBridge } from "./r3code/update";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
 const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const R3CODE_RELEASE_REPOSITORY = "SORALNV/R3Code";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 
 function isValidRepositorySegment(value: string | undefined): value is string {
@@ -22,16 +24,31 @@ function isValidRepositorySegment(value: string | undefined): value is string {
   );
 }
 
-function desktopReleaseRepositoryUrl(repository: string | undefined): string {
+function isR3CodeClient(): boolean {
+  return (
+    r3 !== null ||
+    (typeof window !== "undefined" &&
+      window.desktopBridge === undefined &&
+      r3codeUpdateBridge !== undefined)
+  );
+}
+
+function isR3CodeReleaseContext(repository: string): boolean {
+  return isR3CodeClient() || repository.toLowerCase() === R3CODE_RELEASE_REPOSITORY.toLowerCase();
+}
+
+function resolveDesktopReleaseRepository(repository: string | undefined): string {
   const configuredRepository = repository?.trim() ?? "";
   const [owner, name, ...extra] = configuredRepository.split("/");
-  const releaseRepository =
-    isValidRepositorySegment(owner) && isValidRepositorySegment(name) && extra.length === 0
-      ? configuredRepository
-      : r3
-        ? "SORALNV/R3Code"
-        : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
-  return `https://github.com/${releaseRepository}/releases`;
+  return isValidRepositorySegment(owner) && isValidRepositorySegment(name) && extra.length === 0
+    ? configuredRepository
+    : isR3CodeClient()
+      ? R3CODE_RELEASE_REPOSITORY
+      : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
+}
+
+function desktopReleaseRepositoryUrl(repository: string | undefined): string {
+  return `https://github.com/${resolveDesktopReleaseRepository(repository)}/releases`;
 }
 
 /** The download RPC can beat the updater's downloadedVersion event; fall back to the requested version. */
@@ -45,7 +62,9 @@ export function getDesktopUpdateReleaseUrl(
 ): string | null {
   const normalizedVersion = version?.trim();
   if (!normalizedVersion) return null;
-  return `${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
+  const releaseRepository = resolveDesktopReleaseRepository(repository);
+  const tag = isR3CodeReleaseContext(releaseRepository) ? "r3code-v" : "v";
+  return `https://github.com/${releaseRepository}/releases/tag/${tag}${encodeURIComponent(normalizedVersion)}`;
 }
 
 export function getDesktopUpdateReleaseHistoryUrl(

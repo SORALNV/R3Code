@@ -16,6 +16,7 @@ import { getLocale, type M, mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import {
+  isServerSelfUpdateBlocked,
   resolveServerSelfUpdateCapability,
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
@@ -110,6 +111,7 @@ export function collectServerUpdateTargets(
   /** A server refused this release itself, so nothing else tells the user it is behind. */
   readonly hasRefusal: boolean;
 } {
+  if (isServerSelfUpdateBlocked()) return { targets: [], skipped: [], hasRefusal: false };
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
   let hasRefusal = false;
@@ -346,6 +348,7 @@ export function collectChannelSwitchTargets(
   release: ChannelSwitchRelease,
   resolve: MessageResolver = mSource,
 ): { readonly targets: ServerUpdateTarget[]; readonly skipped: SkippedMachine[] } {
+  if (isServerSelfUpdateBlocked()) return { targets: [], skipped: [] };
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
   for (const machine of machines) {

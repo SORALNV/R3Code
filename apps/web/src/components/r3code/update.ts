@@ -1,4 +1,8 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
+import type {
+  DesktopBridge,
+  DesktopUpdateCheckResult,
+  DesktopUpdateState,
+} from "@t3tools/contracts/ipc";
 import { r3, type NativeClient, type NativeUpdate } from "./runtime";
 
 export type R3CodeUpdateBridge = Pick<
@@ -7,14 +11,25 @@ export type R3CodeUpdateBridge = Pick<
 > &
   Pick<DesktopBridge, "openExternal">;
 
+export interface R3CodeUpdateBridgeOptions {
+  readonly checkOnLaunch?: boolean;
+}
+
+const R3CODE_CHECK_UPDATE_EVENT = "r3-check-update";
+const ACTIVE_POLL_INTERVAL_MS = 150;
+const EXTERNAL_POLL_INTERVAL_MS = 1000;
+
 /** Turns the small native update API into the shape the sidebar update control expects. */
 export function createR3CodeUpdateBridge(
   native: NativeUpdate,
   openExternal?: NativeClient["openExternal"],
+  options: R3CodeUpdateBridgeOptions = {},
 ): R3CodeUpdateBridge {
   let lastSerialized = "";
+  let lastState: DesktopUpdateState | null = null;
   let timer: number | undefined;
   let activeActions = 0;
+  let checkInFlight: Promise<DesktopUpdateCheckResult> | null = null;
   const listeners = new Set<(state: DesktopUpdateState) => void>();
 
   const publish = (state: DesktopUpdateState) => {
@@ -26,13 +41,24 @@ export function createR3CodeUpdateBridge(
 
   const readState = async () => {
     const state = await native.state();
+    lastState = state;
     publish(state);
     return state;
   };
 
+  const isActive = () =>
+    activeActions > 0 || lastState?.status === "checking" || lastState?.status === "downloading";
+
   const schedule = () => {
     if (typeof window === "undefined" || listeners.size === 0) return;
-    if (timer !== undefined) window.clearTimeout(timer);
+    if (!isActive()) {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+      return;
+    }
+    if (timer !== undefined) return;
     timer = window.setTimeout(
       () => {
         timer = undefined;
@@ -40,7 +66,7 @@ export function createR3CodeUpdateBridge(
           .catch(() => {})
           .finally(schedule);
       },
-      activeActions > 0 ? 150 : 1000,
+      activeActions > 0 ? ACTIVE_POLL_INTERVAL_MS : EXTERNAL_POLL_INTERVAL_MS,
     );
   };
 
@@ -56,14 +82,42 @@ export function createR3CodeUpdateBridge(
     }
   };
 
+  const checkForUpdate = () => {
+    if (checkInFlight !== null) return checkInFlight;
+    const next = runAction(() => native.check()).finally(() => {
+      if (checkInFlight === next) checkInFlight = null;
+    });
+    checkInFlight = next;
+    return next;
+  };
+
+  const onCheckUpdateEvent = () => {
+    void checkForUpdate().catch(() => {});
+  };
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener(R3CODE_CHECK_UPDATE_EVENT, onCheckUpdateEvent);
+  }
+
+  if (options.checkOnLaunch ?? true) {
+    void readState()
+      .catch(() => null)
+      .then((state) => {
+        if (state?.status === "idle") void checkForUpdate().catch(() => {});
+      });
+  }
+
   return {
     getUpdateState: readState,
     onUpdateState: (listener) => {
       listeners.add(listener);
       if (listeners.size === 1) {
+        // A launch read may have published before anyone listened; replay the current state.
+        lastSerialized = "";
         void readState()
           .catch(() => {})
           .finally(schedule);
+      } else if (lastState !== null) {
+        listener(lastState);
       }
       return () => {
         listeners.delete(listener);
@@ -73,7 +127,7 @@ export function createR3CodeUpdateBridge(
         }
       };
     },
-    checkForUpdate: () => runAction(() => native.check()),
+    checkForUpdate,
     downloadUpdate: () => runAction(() => native.download()),
     installUpdate: (expectedVersion) => runAction(() => native.install(expectedVersion)),
     openExternal: async (url) => {
