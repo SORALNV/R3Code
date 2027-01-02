@@ -4,9 +4,7 @@ export const R3CODE_SETTINGS_THREAD_TITLE = "R3Code Settings";
 export const isR3CodeSettingsThread = (thread: {
   readonly title: string;
   readonly group?: { readonly id: string } | null | undefined;
-}): boolean =>
-  thread.group?.id === R3CODE_SETTINGS_THREAD_GROUP_ID ||
-  thread.title.trim() === R3CODE_SETTINGS_THREAD_TITLE;
+}): boolean => thread.group?.id === R3CODE_SETTINGS_THREAD_GROUP_ID;
 
 /** Hide a No project group when its only thread was the R3Code Settings thread. */
 export function withoutSettingsOnlyScratchGroup<

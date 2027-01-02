@@ -1,13 +1,10 @@
 /** The fixed identity of R3Code's dedicated settings chat. */
 const R3CODE_SETTINGS_THREAD_GROUP_ID = "r3code-settings";
-const R3CODE_SETTINGS_THREAD_TITLE = "R3Code Settings";
 
 export const isR3CodeSettingsThread = (thread: {
   readonly title: string;
   readonly group?: { readonly id: string } | null | undefined;
-}): boolean =>
-  thread.group?.id === R3CODE_SETTINGS_THREAD_GROUP_ID ||
-  thread.title.trim() === R3CODE_SETTINGS_THREAD_TITLE;
+}): boolean => thread.group?.id === R3CODE_SETTINGS_THREAD_GROUP_ID;
 
 export const R3CODE_SETTINGS_INSTRUCTIONS = `## R3Code settings assistant
 

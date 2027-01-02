@@ -14,15 +14,15 @@ const thread = (id: string, projectId: string, title: string, groupId?: string) 
   group: groupId === undefined ? null : { id: groupId },
 });
 
-it("identifies the dedicated settings thread by group or title", () => {
-  expect(isR3CodeSettingsThread(thread("1", "scratch", "R3Code Settings"))).toBe(true);
+it("identifies the dedicated settings thread only by its stable group ID", () => {
+  expect(isR3CodeSettingsThread(thread("1", "scratch", "R3Code Settings"))).toBe(false);
   expect(isR3CodeSettingsThread(thread("2", "scratch", "Renamed", "r3code-settings"))).toBe(true);
   expect(isR3CodeSettingsThread(thread("3", "scratch", "Other"))).toBe(false);
 });
 
 it("hides No project when only the settings thread lives there", () => {
   const groups = [group("scratch", true), group("work", false)];
-  const threads = [thread("settings", "scratch", "R3Code Settings")];
+  const threads = [thread("settings", "scratch", "R3Code Settings", "r3code-settings")];
   expect(withoutSettingsOnlyScratchGroup(groups, threads).map((entry) => entry.projectKey)).toEqual(
     ["work"],
   );
@@ -31,8 +31,8 @@ it("hides No project when only the settings thread lives there", () => {
 it("keeps No project when it has another thread, hiding only the settings thread", () => {
   const groups = [group("scratch", true), group("work", false)];
   const threads = [
-    thread("settings", "scratch", "R3Code Settings"),
-    thread("other", "scratch", "Other work"),
+    thread("settings", "scratch", "R3Code Settings", "r3code-settings"),
+    thread("other", "scratch", "R3Code Settings"),
   ];
   expect(withoutSettingsOnlyScratchGroup(groups, threads).map((entry) => entry.projectKey)).toEqual(
     ["scratch", "work"],

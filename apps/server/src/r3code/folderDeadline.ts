@@ -18,7 +18,7 @@ export const withFolderDeadline = (
           Effect.fail(
             new WorkspaceFoldersError({
               operation: "scan",
-              detail: `Timed out reading ${stage} after ${budgetMs / 1000} seconds. Check the project's folders and try again.`,
+              detail: `Timed out reading ${stage} after ${budgetMs / 1000} seconds. Check that tracked folders, cloud files and mounted drives are available before retrying. No scan result was assumed.`,
             }),
           ),
         ),
