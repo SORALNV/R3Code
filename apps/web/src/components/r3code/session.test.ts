@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { deviceProof } from "./deviceProof";
 import { expect, it } from "@effect/vitest";
-import { requestSession } from "./session";
+import { isTransientSessionError, nextSessionRestoreRetryDelayMs, requestSession } from "./session";
 
 const relayUrl = "https://relay.example.test";
 
@@ -64,3 +64,19 @@ it.effect("uses the native public point and sends only the proof input for signi
     expect(calls).toEqual(["create", "sign:header.body"]);
   }),
 );
+
+it("bounds automatic restore retries and keeps permanent native failures manual", () => {
+  expect([0, 1, 2, 3, 4, -1].map(nextSessionRestoreRetryDelayMs)).toEqual([
+    2_000,
+    5_000,
+    15_000,
+    30_000,
+    null,
+    null,
+  ]);
+  expect(isTransientSessionError(new Error("unavailable"))).toBe(true);
+  expect(isTransientSessionError(new Error("incomplete"))).toBe(true);
+  expect(isTransientSessionError(new Error("offline"))).toBe(true);
+  expect(isTransientSessionError(new Error("denied"))).toBe(false);
+  expect(isTransientSessionError(new Error("unsupported"))).toBe(false);
+});

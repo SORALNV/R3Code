@@ -1,3 +1,4 @@
+import { r3 } from "./components/r3code/runtime";
 import type {
   ConfirmDialogOptions,
   ContextMenuItem,
@@ -36,6 +37,7 @@ export function createLocalApi(): LocalApi {
         }
 
         if (!isWebUrl(url)) throw new Error(m(msg("Unable to open link.")));
+        if (r3?.openExternal) return r3.openExternal(url);
         // `noopener` makes open() return null even on success, so open a blank tab to detect a
         // blocked pop-up, then navigate it through a `noreferrer` link to keep our origin private.
         const opened = window.open("", "_blank");
@@ -49,6 +51,7 @@ export function createLocalApi(): LocalApi {
       },
       openSystemSettings: async (pane) => {
         const m = await getMessages();
+        if (r3?.openSettings && pane === "full-disk-access") return r3.openSettings();
         if (!window.desktopBridge) {
           throw new Error(m(msg("Unable to open System Settings.")));
         }

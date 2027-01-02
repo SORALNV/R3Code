@@ -1,3 +1,7 @@
+import {
+  nativeNotificationBridge,
+  requestNativeNotificationPermission,
+} from "../r3code/notifications";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
@@ -25,14 +29,18 @@ export function useNotificationMode() {
     setPermissionMessage(null);
     if (hasNotificationSound(value)) unlockNotificationAudio();
     if (hasDesktopNotifications(value)) {
-      if (typeof Notification === "undefined" || !window.isSecureContext) {
+      const native = nativeNotificationBridge();
+      if (!native && (typeof Notification === "undefined" || !window.isSecureContext)) {
         setPermissionMessage(
           gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`,
         );
         return;
       }
       setRequesting(true);
-      const permission = await settlePromise(() => Notification.requestPermission());
+      const permission = await settlePromise(async () => {
+        if (native) return (await requestNativeNotificationPermission()) ? "granted" : "denied";
+        return Notification.requestPermission();
+      });
       setRequesting(false);
       if (permission._tag === "Failure") {
         setPermissionMessage(

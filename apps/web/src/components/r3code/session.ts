@@ -14,3 +14,14 @@ export async function requestSession(
     readToken: () => connect(`token:${account}`),
   } as const;
 }
+
+const retryDelays = [2_000, 5_000, 15_000, 30_000] as const;
+
+export function nextSessionRestoreRetryDelayMs(attempt: number): number | null {
+  return retryDelays[attempt] ?? null;
+}
+
+export function isTransientSessionError(error: unknown): boolean {
+  const code = error instanceof Error ? error.message : error;
+  return code !== "denied" && code !== "unsupported";
+}

@@ -1,3 +1,4 @@
+import { r3 } from "../r3code/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -232,7 +233,10 @@ export function ProviderAuthenticationSection({
     }
     const requiresConsent = interaction?.type === "browser" && interaction.requiresConsent;
     // Reserve tabs before awaiting consent; browsers block later opens.
-    const pending = requiresConsent && !window.desktopBridge ? window.open("", "_blank") : null;
+    const pending =
+      requiresConsent && !window.desktopBridge && !r3?.openExternal
+        ? window.open("", "_blank")
+        : null;
     if (pending) pending.opener = null;
     try {
       if (requiresConsent && !(await send({ type: "browser", action: "accept" }, "open"))) {

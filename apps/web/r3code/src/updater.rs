@@ -1,10 +1,13 @@
 use std::{
+    fs::File,
+    io::{self, Read, Seek, Write},
     sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use time::OffsetDateTime;
@@ -42,20 +45,57 @@ struct UpdateState {
     can_retry: bool,
 }
 
+// The updater verifies the signed archive and version during download. Keep an
+// anonymous file and the digest of those verified bytes until the user confirms.
+struct Archive {
+    file: File,
+    digest: [u8; 32],
+    size: usize,
+}
+
+impl Archive {
+    fn stage(bytes: &[u8]) -> io::Result<Self> {
+        let mut file = tempfile::tempfile()?;
+        file.write_all(bytes)?;
+        Ok(Self {
+            file,
+            digest: Sha256::digest(bytes).into(),
+            size: bytes.len(),
+        })
+    }
+
+    fn read_verified(&mut self) -> io::Result<Vec<u8>> {
+        self.file.rewind()?;
+        let mut bytes = Vec::with_capacity(self.size);
+        (&mut self.file)
+            .take(self.size as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() != self.size || Sha256::digest(&bytes)[..] != self.digest {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Update changed. Download again.",
+            ));
+        }
+        Ok(bytes)
+    }
+}
+
 struct Inner {
     state: UpdateState,
     pending: Option<Update>,
-    downloaded: Option<Vec<u8>>,
+    downloaded: Option<Archive>,
 }
 
 pub struct UpdaterHandle {
     inner: Mutex<Inner>,
+    action: tokio::sync::Mutex<()>,
 }
 
 impl UpdaterHandle {
     pub fn new(app: &AppHandle) -> Self {
         let arch = current_arch();
         Self {
+            action: tokio::sync::Mutex::new(()),
             inner: Mutex::new(Inner {
                 state: UpdateState {
                     enabled: true,
@@ -91,20 +131,20 @@ impl UpdaterHandle {
         inner.state.clone()
     }
 
-    fn set_pending(&self, pending: Option<Update>, downloaded: Option<Vec<u8>>) {
+    fn set_pending(&self, pending: Option<Update>, downloaded: Option<Archive>) {
         let mut inner = self.inner.lock().unwrap();
         inner.pending = pending;
         inner.downloaded = downloaded;
     }
 
-    fn take_download(&self) -> Option<(Update, Vec<u8>)> {
+    fn take_download(&self) -> Option<(Update, Archive)> {
         let mut inner = self.inner.lock().unwrap();
         let update = inner.pending.clone()?;
         let bytes = inner.downloaded.take()?;
         Some((update, bytes))
     }
 
-    fn restore_download(&self, update: Update, bytes: Vec<u8>) {
+    fn restore_download(&self, update: Update, bytes: Archive) {
         let mut inner = self.inner.lock().unwrap();
         inner.pending = Some(update);
         inner.downloaded = Some(bytes);
@@ -178,6 +218,17 @@ pub async fn r3_update(
     action: String,
     expected_version: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    // One writer even across window reloads. State reads remain available for progress.
+    let _guard = if action == "state" {
+        None
+    } else {
+        Some(
+            handle
+                .action
+                .try_lock()
+                .map_err(|_| "An update is already in progress.")?,
+        )
+    };
     match action.as_str() {
         "state" => serde_json::to_value(handle.state()).map_err(|error| error.to_string()),
         "check" => Ok(check(&app, &handle).await),
@@ -275,7 +326,10 @@ async fn download(handle: &UpdaterHandle) -> serde_json::Value {
             || {},
         )
         .await;
-    match result {
+    match result
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| Archive::stage(&bytes).map_err(|e| e.to_string()))
+    {
         Ok(bytes) => {
             handle.set_pending(Some(update.clone()), Some(bytes));
             let state = handle.set_state(|state| {
@@ -291,7 +345,7 @@ async fn download(handle: &UpdaterHandle) -> serde_json::Value {
         }
         Err(error) => {
             handle.set_pending(Some(update), None);
-            let state = handle.set_state(|state| error_state(state, "download", error.to_string()));
+            let state = handle.set_state(|state| error_state(state, "download", error));
             json!({ "accepted": true, "completed": false, "state": state })
         }
     }
@@ -307,11 +361,21 @@ async fn install(
             return json!({ "accepted": false, "completed": false, "state": handle.state() });
         }
     }
-    let Some((update, bytes)) = handle.take_download() else {
+    let Some((update, mut archive)) = handle.take_download() else {
         let state = handle.set_state(|state| {
             error_state(state, "install", "No update has been downloaded.".into())
         });
         return json!({ "accepted": false, "completed": false, "state": state });
+    };
+    let bytes = match archive.read_verified() {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let state = handle.set_state(|state| {
+                state.downloaded_version = None;
+                error_state(state, "download", error.to_string());
+            });
+            return json!({ "accepted": true, "completed": false, "state": state });
+        }
     };
     match update.install(&bytes) {
         Ok(()) => {
@@ -324,7 +388,7 @@ async fn install(
             json!({ "accepted": true, "completed": true, "state": state })
         }
         Err(error) => {
-            handle.restore_download(update, bytes);
+            handle.restore_download(update, archive);
             let state = handle.set_state(|state| error_state(state, "install", error.to_string()));
             json!({ "accepted": true, "completed": false, "state": state })
         }
@@ -334,6 +398,16 @@ async fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_update_is_reusable_but_tampering_is_rejected() {
+        let mut archive = Archive::stage(b"package").unwrap();
+        assert_eq!(archive.read_verified().unwrap(), b"package");
+        assert_eq!(archive.read_verified().unwrap(), b"package");
+        archive.file.rewind().unwrap();
+        archive.file.write_all(b"changed").unwrap();
+        assert!(archive.read_verified().is_err());
+    }
 
     #[test]
     fn extracts_release_notes_from_bullets() {

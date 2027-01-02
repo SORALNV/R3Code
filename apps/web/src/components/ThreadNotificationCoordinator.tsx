@@ -37,6 +37,13 @@ import {
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
+import {
+  clearNativeNotifications,
+  nativeNotificationBridge,
+  prepareNativeNotifications,
+  requestNativeNotificationPermission,
+  showNativeThreadNotification,
+} from "./r3code/notifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import {
   resolveThreadListStatus,
@@ -65,6 +72,11 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+}
+
+interface TrackedNotification {
+  addEventListener(type: "click" | "close", listener: () => void): void;
+  close(): void;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -119,12 +131,14 @@ export function startThreadNotifications(
     {
       environmentId: EnvironmentId;
       threadId: ThreadId;
-      notification: Notification;
+      notification: TrackedNotification;
       visitedAtMs: number;
     }
   >();
   const badged = new Set<string>();
-  const macDesktop = window.desktopBridge?.getClientPlatform() === "darwin";
+  const nativeMac = nativeNotificationBridge() !== null;
+  const macDesktop = window.desktopBridge?.getClientPlatform() === "darwin" || nativeMac;
+  if (nativeMac) void prepareNativeNotifications();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
   let notificationSequence = 0;
   let scopedProjectKeys: ReadonlySet<string> | null = null;
@@ -154,7 +168,7 @@ export function startThreadNotifications(
   };
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
-  const forgetNotification = (tag: string, notification: Notification) => {
+  const forgetNotification = (tag: string, notification: TrackedNotification) => {
     if (pending.get(tag)?.notification !== notification) return;
     pending.delete(tag);
     if (badged.delete(tag)) setNotificationBadge(badged.size);
@@ -162,7 +176,7 @@ export function startThreadNotifications(
   const trackNotification = (
     environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
-    notification: Notification,
+    notification: TrackedNotification,
   ) => {
     const tag = threadNotificationTag(environmentId, thread.id);
     pending.get(tag)?.notification.close();
@@ -362,13 +376,28 @@ export function startThreadNotifications(
     }
     if (
       !hasDesktopNotifications(mode) ||
-      (document.visibilityState === "visible" && document.hasFocus()) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
+      (document.visibilityState === "visible" && document.hasFocus())
     )
       return;
-    const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
+    if (nativeMac) {
+      const notification = showNativeThreadNotification({
+        id: `${tag}-${(notificationSequence += 1)}`,
+        title,
+      });
+      if (!notification) return;
+      trackNotification(environmentId, thread, notification);
+      notification.addEventListener("click", () => {
+        notification.close();
+        forgetNotification(tag, notification);
+        if (revealThreadPopout(threadRef)) return;
+        window.focus();
+        openThread();
+      });
+      return;
+    }
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const windows = isWindowsPlatform(navigator.platform);
     try {
       const notification = new Notification(title, {
         body: thread.title,
@@ -594,14 +623,17 @@ export function startThreadNotifications(
     appliedMode = nextMode;
     stopModeListeners();
     clearPending();
+    if (nativeMac && !hasDesktopNotifications(nextMode)) void clearNativeNotifications();
     const stops: Array<() => void> = [];
     if (hasDesktopNotifications(nextMode)) {
+      if (nativeMac) void requestNativeNotificationPermission();
       const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearOnFocus);
       window.addEventListener("focus", clearOnFocus);
       stops.push(() => {
         unsubscribeBadgeClear?.();
         window.removeEventListener("focus", clearOnFocus);
         clearPending();
+        if (nativeMac) void clearNativeNotifications();
       });
     }
     if (hasNotificationSound(nextMode)) {

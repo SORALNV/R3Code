@@ -1,3 +1,4 @@
+import { r3 } from "../r3code/runtime";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import { AssistantSelectionMenu } from "../chat/AssistantSelectionMenu";
 import {
@@ -143,6 +144,7 @@ function PdfDocumentRevision(props: {
   const native =
     props.isLocalFile &&
     !isElectron &&
+    !r3 &&
     navigator.pdfViewerEnabled &&
     !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
     !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);

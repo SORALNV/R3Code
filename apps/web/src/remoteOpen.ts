@@ -1,3 +1,4 @@
+import { r3 } from "./components/r3code/runtime";
 import {
   connectionRoutes,
   type ConnectionRoute,
@@ -192,6 +193,14 @@ export async function openRemoteEditorUrl(url: string): Promise<boolean> {
   if (bridge !== undefined) {
     try {
       return await bridge.openExternal(url);
+    } catch {
+      return false;
+    }
+  }
+  if (r3?.openEditor) {
+    try {
+      await r3.openEditor(url);
+      return true;
     } catch {
       return false;
     }

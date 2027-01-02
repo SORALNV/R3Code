@@ -65,9 +65,12 @@ add NSSpeechRecognitionUsageDescription "R3Code turns your dictation into text o
 plutil -insert NSAppTransportSecurity -dictionary "$plist"
 plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$plist"
 plutil -lint "$plist"
-codesign --force --sign - "$app/Contents/Frameworks/libConnect.dylib"
-codesign --force --sign - "$resources/apple-speech/t3-apple-speech"
-codesign --force --sign - "$app"
+# Strip local symbols only from staged copies. Keep Swift exports for dynamic linking.
+strip -x "$app/Contents/Frameworks/libConnect.dylib" "$resources/apple-speech/t3-apple-speech"
+identity=${R3CODE_SIGN_IDENTITY:--}
+codesign --force --sign "$identity" "$app/Contents/Frameworks/libConnect.dylib"
+codesign --force --sign "$identity" "$resources/apple-speech/t3-apple-speech"
+codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$image/Applications"
 hdiutil create -quiet -srcfolder "$image" -volname R3Code -format UDZO "$stage/R3Code.dmg"

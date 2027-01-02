@@ -7,6 +7,7 @@ if (window === window.top && location.protocol === "tauri:" && location.hostname
   else document.addEventListener("DOMContentLoaded", markShell, { once: true });
   Object.defineProperty(window, "r3code", {
     value: Object.freeze({
+      version: "__R3_VERSION__",
       relayUrl: "__PUBLIC_RELAY__",
       proof: (operation) => window.__TAURI_INTERNALS__.invoke("connect", { action: "proof:" + operation }),
       connect: (action) => window.__TAURI_INTERNALS__.invoke("connect", { action }),
@@ -20,6 +21,15 @@ if (window === window.top && location.protocol === "tauri:" && location.hostname
         transcribe: ({ locale, pcm }) =>
           window.__TAURI_INTERNALS__.invoke("transcribe", pcm, { headers: { "x-locale": locale } }),
       }),
+      menu: (name) => {
+        if (name !== "account" && name !== "environments") return;
+        const pending = window.__r3PendingMenu ?? [];
+        window.__r3PendingMenu = [...pending.filter((item) => item !== name), name];
+        window.dispatchEvent(new Event("r3-" + name));
+      },
+      notification: (action, value) => window.__TAURI_INTERNALS__.invoke("notification", { action, value }),
+      openEditor: (url) => window.__TAURI_INTERNALS__.invoke("open_editor", { url }),
+      openSettings: () => window.__TAURI_INTERNALS__.invoke("open_settings"),
       openExternal: (url) => window.__TAURI_INTERNALS__.invoke("open_external", { url }),
       update: Object.freeze({
         state: () => window.__TAURI_INTERNALS__.invoke("r3_update", { action: "state" }),

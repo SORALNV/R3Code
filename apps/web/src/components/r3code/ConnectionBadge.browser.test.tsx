@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ConnectionRouteBadgeView } from "./ConnectionBadge";
+import type { ConnectionBadgeDetailsInput } from "./connectionBadgeDetails";
 import type { ConnectionRouteSummary } from "./connectionRouteSummary";
 
 const connected: EnvironmentConnectionPresentation = {
@@ -12,8 +13,12 @@ const connected: EnvironmentConnectionPresentation = {
   traceId: null,
 };
 
-function badge(summary: ConnectionRouteSummary, connection = connected) {
-  return <ConnectionRouteBadgeView summary={summary} connection={connection} />;
+function badge(
+  summary: ConnectionRouteSummary,
+  connection = connected,
+  details?: ConnectionBadgeDetailsInput,
+) {
+  return <ConnectionRouteBadgeView summary={summary} connection={connection} details={details} />;
 }
 
 it("shows an insecure remote route and opens an accessible warning popover", async () => {
@@ -88,4 +93,53 @@ it("shows T3 Connect without a host or an encryption warning", async () => {
   expect(dialogText).toContain("Connected");
   expect(dialogText).not.toContain("Host");
   expect(dialogText).not.toContain("not encrypted");
+});
+
+it("shows disconnected state and version, compatibility, latency and last sync evidence", async () => {
+  await using screen = await render(
+    badge(
+      { kind: "lan", host: "192.168.1.10", insecureRemote: false },
+      { phase: "offline", error: null, traceId: null },
+      {
+        serverVersion: "0.1.16",
+        compatibility: "compatible",
+        latencyMs: 42.4,
+        lastSyncAt: "2026-01-02T03:04:05.000Z",
+      },
+    ),
+  );
+
+  const trigger = screen.getByRole("button", {
+    name: "Connection details: LAN, Disconnected",
+  });
+  await userEvent.click(trigger);
+
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog).toBeVisible();
+  const dialogText = dialog.element().textContent ?? "";
+  expect(dialogText).toContain("Disconnected");
+  expect(dialogText).toContain("Version");
+  expect(dialogText).toContain("0.1.16");
+  expect(dialogText).toContain("Compatibility");
+  expect(dialogText).toContain("Compatible");
+  expect(dialogText).toContain("Latency");
+  expect(dialogText).toContain("42 ms");
+  expect(dialogText).toContain("Last sync");
+});
+
+it("omits latency and last sync when no evidence exists", async () => {
+  await using screen = await render(
+    badge({ kind: "t3-connect", host: null, insecureRemote: false }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Connection details: T3 Connect, Connected" }),
+  );
+
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog).toBeVisible();
+  const dialogText = dialog.element().textContent ?? "";
+  expect(dialogText).toContain("Compatibility");
+  expect(dialogText).toContain("Unknown");
+  expect(dialogText).not.toContain("Latency");
+  expect(dialogText).not.toContain("Last sync");
 });

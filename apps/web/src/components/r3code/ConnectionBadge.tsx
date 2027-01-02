@@ -4,16 +4,22 @@ import * as Option from "effect/Option";
 import { T, useGT } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 
-import { useEnvironment } from "~/state/environments";
+import { useEnvironment, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { usePreparedConnection } from "~/state/session";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import {
+  connectionBadgeDetails,
+  type ConnectionBadgeDetailsInput,
+  type ConnectionCompatibility,
+} from "./connectionBadgeDetails";
 import {
   activeConnectionRoute,
   summarizeConnectionRoute,
   type ConnectionRouteBadgeKind,
   type ConnectionRouteSummary,
 } from "./connectionRouteSummary";
+import { ConnectionDetails } from "./ConnectionDetails";
 import { r3 } from "./runtime";
 
 type GT = ReturnType<typeof useGT>;
@@ -45,9 +51,8 @@ function connectionStateLabel(
   if (connection.awaitingApproval) return gt`Waiting for approval`;
   switch (connection.phase) {
     case "available":
-      return gt`Available`;
     case "offline":
-      return gt`Offline`;
+      return gt`Disconnected`;
     case "connecting":
       return gt`Connecting...`;
     case "reconnecting":
@@ -61,16 +66,42 @@ function connectionStateLabel(
   }
 }
 
+function compatibilityLabel(compatibility: ConnectionCompatibility, gt: GT): string {
+  switch (compatibility) {
+    case "compatible":
+      return gt`Compatible`;
+    case "incompatible":
+      return gt`Incompatible`;
+    case "unknown":
+      return gt`Unknown`;
+  }
+}
+
+function formatLastSync(lastSyncAt: number | null): string | null {
+  if (lastSyncAt === null) return null;
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(new Date(lastSyncAt));
+}
+
 export function ConnectionRouteBadgeView({
   summary,
   connection,
+  details,
+  children,
 }: {
+  readonly children?: React.ReactNode;
   readonly summary: ConnectionRouteSummary;
   readonly connection: EnvironmentConnectionPresentation | null;
+  readonly details?: ConnectionBadgeDetailsInput | undefined;
 }) {
   const gt = useGT();
   const route = routeLabel(summary.kind, gt);
   const state = connectionStateLabel(connection, gt);
+  const resolved = connectionBadgeDetails({ phase: connection?.phase, ...details });
+  const compatibility = compatibilityLabel(resolved.compatibility, gt);
+  const lastSync = formatLastSync(resolved.lastSyncAt);
   const triggerLabel = summary.insecureRemote
     ? gt`Connection details: ${{ route }}, ${{ state }}, insecure remote connection`
     : gt`Connection details: ${{ route }}, ${{ state }}`;
@@ -112,6 +143,35 @@ export function ConnectionRouteBadgeView({
               <dd className="break-all font-mono">{summary.host}</dd>
             </>
           ) : null}
+          {resolved.serverVersion !== null ? (
+            <>
+              <dt className="text-muted-foreground">
+                <T>Version</T>
+              </dt>
+              <dd className="break-all font-mono">{resolved.serverVersion}</dd>
+            </>
+          ) : null}
+          <dt className="text-muted-foreground">
+            <T>Compatibility</T>
+          </dt>
+          <dd>{compatibility}</dd>
+          {resolved.latencyMs !== null ? (
+            <>
+              <dt className="text-muted-foreground">
+                <T>Latency</T>
+              </dt>
+              <dd>{gt`${{ ms: Math.round(resolved.latencyMs) }} ms`}</dd>
+            </>
+          ) : null}
+          {lastSync !== null ? (
+            <>
+              <dt className="text-muted-foreground">
+                <T>Last sync</T>
+              </dt>
+              <dd>{lastSync}</dd>
+            </>
+          ) : null}
+          {children}
         </dl>
         {summary.insecureRemote ? (
           <p
@@ -136,6 +196,12 @@ export function ConnectionRouteBadgeView({
 export function ConnectionRouteBadge({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const environment = useEnvironment(environmentId);
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
+  const relayDiscovery = useRelayEnvironmentDiscovery();
+  const discoveredDescriptor = Option.getOrNull(
+    relayDiscovery.environments.get(environmentId)?.status ?? Option.none(),
+  )?.descriptor;
+  const descriptor =
+    environment?.serverConfig?.environment ?? prepared?.descriptor ?? discoveredDescriptor ?? null;
   const summary = summarizeConnectionRoute(
     activeConnectionRoute({
       entry: environment?.entry ?? null,
@@ -143,7 +209,21 @@ export function ConnectionRouteBadge({ environmentId }: { readonly environmentId
     }),
   );
   return (
-    <ConnectionRouteBadgeView summary={summary} connection={environment?.connection ?? null} />
+    <ConnectionRouteBadgeView
+      summary={summary}
+      connection={environment?.connection ?? null}
+      details={{
+        descriptor,
+        lastSyncAt: environment?.serverConfig?.serverTime ?? null,
+      }}
+    >
+      <ConnectionDetails
+        key={environmentId}
+        environmentId={environmentId}
+        label={environment?.label}
+        base={prepared?.httpBaseUrl}
+      />
+    </ConnectionRouteBadgeView>
   );
 }
 

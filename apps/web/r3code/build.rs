@@ -20,7 +20,9 @@ fn main() {
     let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     std::fs::write(
         output.join("bridge.js"),
-        include_str!("bridge.js.in").replace("__PUBLIC_RELAY__", relay),
+        include_str!("bridge.js.in")
+            .replace("__R3_VERSION__", env!("CARGO_PKG_VERSION"))
+            .replace("__PUBLIC_RELAY__", relay),
     )
     .unwrap();
     tauri_build::build();

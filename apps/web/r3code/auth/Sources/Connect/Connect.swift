@@ -9,7 +9,7 @@ private enum Connect {
     static var busy = false
     enum Failure: Error { case cancelled, incomplete, unavailable }
 
-    static func prompt(_ message: String, secure: Bool = false) throws -> String {
+    static func prompt(_ message: String, secure: Bool = false) async throws -> String {
         let alert = NSAlert()
         alert.messageText = "R3Code · T3 Connect"
         alert.informativeText = message
@@ -20,7 +20,10 @@ private enum Connect {
         alert.addButton(withTitle: secure ? "Verify" : "Send code")
         alert.addButton(withTitle: "Cancel")
         defer { field.stringValue = "" }
-        guard alert.runModal() == .alertFirstButtonReturn else { throw Failure.cancelled }
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { throw Failure.cancelled }
+        if secure { field.contentType = .oneTimeCode }
+        let response = await alert.beginSheetModal(for: window)
+        guard response == .alertFirstButtonReturn else { throw Failure.cancelled }
         let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { throw Failure.cancelled }
         return value
@@ -46,16 +49,39 @@ private enum Connect {
         busy = true
         defer { busy = false }
         if action == "logout" {
-            try await clerk.auth.signOut()
+            do {
+                try await clerk.auth.signOut()
+            } catch {
+                // ClerkKit signs out on device when the revoke request fails; finish that
+                // explicit logout instead of restoring the same account on the next launch.
+                guard clerk.user == nil else { throw error }
+            }
             UserDefaults.standard.removeObject(forKey: remembered)
             return ""
         }
-        if !clerk.isLoaded {
+        if !clerk.isLoaded, clerk.environment == nil {
             try await clerk.refreshEnvironment()
         }
-        try await clerk.refreshClient()
+        if action == "restore" || clerk.user == nil {
+            try await clerk.refreshClient()
+        }
+        if action == "restore" {
+            guard let client = clerk.client else { throw Failure.unavailable }
+            if clerk.user == nil {
+                let active = client.activeSessions
+                if let session =
+                    active.first(where: { $0.id == client.lastActiveSessionId }) ?? active.first {
+                    if clerk.session?.id != session.id {
+                        try await clerk.auth.setActive(sessionId: session.id)
+                    }
+                } else {
+                    UserDefaults.standard.removeObject(forKey: remembered)
+                    return ""
+                }
+            }
+        }
         if action == "login", clerk.user == nil {
-            let email = try prompt("Enter the email address of your existing T3 Connect account.")
+            let email = try await prompt("Enter the email address of your existing T3 Connect account.")
             let attempt = try await clerk.auth.signInWithEmailCode(emailAddress: email)
             var result = try await attempt.verifyCode(prompt("Enter the code sent to your email.", secure: true))
             if result.status == .needsSecondFactor,
@@ -65,7 +91,8 @@ private enum Connect {
             guard result.status == .complete, let id = result.createdSessionId else { throw Failure.incomplete }
             if clerk.session?.id != id { try await clerk.auth.setActive(sessionId: id) }
         }
-        UserDefaults.standard.set(clerk.user != nil, forKey: remembered)
+        guard clerk.user != nil else { throw Failure.unavailable }
+        UserDefaults.standard.set(true, forKey: remembered)
         return clerk.user?.id ?? ""
     }
 }
@@ -95,6 +122,8 @@ public func auth(_ request: UnsafePointer<CChar>, _ context: UInt, _ reply: @esc
             reply(context, 0, "")
         } catch Connect.Failure.incomplete {
             reply(context, 1, "incomplete")
+        } catch is URLError {
+            reply(context, 1, "network")
         } catch {
             // Never forward provider responses, which may include personal data.
             reply(context, 1, "unavailable")
