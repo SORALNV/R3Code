@@ -1,34 +1,17 @@
 import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  ActivityIcon,
-  NetworkIcon,
-  ChartColumnIcon,
-  ChevronRightIcon,
-  Clock3Icon,
-  LayersIcon,
-  MessagesSquareIcon,
-  WrenchIcon,
-} from "lucide-react";
+import { ChevronRightIcon, Clock3Icon, WrenchIcon } from "lucide-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { OrchestrationV2TurnItem as Item } from "@t3tools/contracts/orchestrationV2";
-import {
-  useEffect,
-  useOptimistic,
-  useRef,
-  useState,
-  useTransition,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useThreadVisibleTurnItems, useThreadHistory } from "~/state/entities";
-import { threadEnvironment } from "~/state/threads";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useThreadVisibleTurnItems } from "~/state/entities";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { EventRow, TurnLabel } from "./EventRows";
 import { ExportButton } from "./ExportButton";
+import { HistoryButton } from "./HistoryButton";
 import { useInsights } from "./insights";
 import { Swimlanes } from "./Swimlanes";
 import { indexTrajectory, describeItem, matches, type Entry, type EventData } from "./trajectory";
@@ -38,130 +21,8 @@ import { useSourceInfo } from "./sources";
 import { listRows, passes, phaseByItem, seek, type Filter, type Step } from "./trajectoryRows";
 import { TrajectoryScrubber } from "./TrajectoryScrubber";
 
-export type HarnessView = "chat" | "trajectory" | "context" | "stats" | "agents";
-
-export function HarnessTabs({
-  view,
-  onChange,
-}: {
-  view: HarnessView;
-  onChange: (value: HarnessView) => void;
-}) {
-  const gt = useGT();
-  const [, startTransition] = useTransition();
-  // The tab answers at once; the view behind it renders without blocking the page.
-  const [shown, setShown] = useOptimistic(view);
-  return (
-    <div
-      role="group"
-      aria-label={gt`Thread view`}
-      className="flex h-8 shrink-0 gap-1 overflow-x-auto [scrollbar-width:none] border-b border-border px-2 sm:gap-4 sm:px-4 text-xs"
-    >
-      {(
-        [
-          [gt`Chat`, MessagesSquareIcon, "chat"],
-          [gt`Trajectory`, ActivityIcon, "trajectory"],
-          [gt`Context`, LayersIcon, "context"],
-          [gt`Stats`, ChartColumnIcon, "stats"],
-          [gt`Agents`, NetworkIcon, "agents"],
-        ] as const
-      ).map(([label, Icon, value]) => {
-        const selected = shown === value;
-        return (
-          <button
-            type="button"
-            key={value}
-            aria-pressed={selected}
-            onClick={() =>
-              startTransition(() => {
-                setShown(value);
-                onChange(value);
-              })
-            }
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 border-b-2 px-1 font-medium",
-              selected
-                ? "border-foreground text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Icon className="size-3.5" />
-            {label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-export function HistoryButton({
-  thread,
-  anchors,
-}: {
-  thread: ScopedThreadRef;
-  anchors: ReturnType<typeof indexTrajectory>["deferred"];
-}) {
-  const gt = useGT();
-  const history = useThreadHistory(thread);
-  const load = useAtomCommand(threadEnvironment.loadEarlierHistory, { reportFailure: false });
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const lastRequest = useRef<string | null>(null);
-  const anchor = anchors[0];
-  const gap = history.gaps?.[0];
-  const request = anchor
-    ? JSON.stringify(["work", anchor.id, anchor.cursor])
-    : gap
-      ? JSON.stringify(["gap", gap.seamItemId, gap.cursor])
-      : history.hasMoreHistory && history.historyCursor
-        ? "start:" + history.historyCursor
-        : null;
-  const fetchMore = useStableCallback(async () => {
-    if (!request || pending || history.loading) return;
-    lastRequest.current = request;
-    setPending(true);
-    setFailed(false);
-    try {
-      const target = anchor
-        ? { workAnchorId: anchor.id }
-        : gap
-          ? { gapSeamItemId: gap.seamItemId }
-          : { throughStart: true };
-      const result = await load({
-        environmentId: thread.environmentId,
-        input: { threadId: thread.threadId, ...target },
-      });
-      if (result._tag === "Failure" || result.value._tag === "error") setFailed(true);
-    } catch {
-      setFailed(true);
-    }
-    setPending(false);
-  });
-
-  // Each response can reveal another gap or deferred turn. Wait for a new cursor
-  // before continuing so a stale page cannot trigger an endless retry loop.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load older pages only while the history view is mounted.
-  useEffect(() => {
-    if (!request || pending || history.loading || history.error || failed) return;
-    if (lastRequest.current !== request) void fetchMore();
-  }, [request, pending, history.loading, history.error, failed, fetchMore]);
-
-  if (!request) return null;
-  return (
-    <Button
-      size="compact"
-      variant="outline"
-      disabled={pending || history.loading}
-      onClick={() => void fetchMore()}
-    >
-      {pending || history.loading
-        ? gt`Loading…`
-        : failed || history.error
-          ? gt`Retry history`
-          : gt`Load more history`}
-    </Button>
-  );
-}
+export { HarnessTabs, type HarnessView } from "./HarnessTabs";
+export { HistoryButton } from "./HistoryButton";
 
 const useFilterLabels = () => {
   const gt = useGT();

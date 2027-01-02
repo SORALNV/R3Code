@@ -3,7 +3,10 @@ import {
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
 } from "@t3tools/client-runtime/state/turn-item-presentation";
-import { turnItemOutputText } from "@t3tools/client-runtime/work-log/item-detail";
+import {
+  turnItemNeedsDetailFetch,
+  turnItemOutputText,
+} from "@t3tools/client-runtime/work-log/item-detail";
 import type {
   OrchestrationV2ProjectedTurnItem as Row,
   OrchestrationV2TurnItem as Item,
@@ -38,8 +41,12 @@ function roleOf(item: Item, thinking: boolean): Role | null {
   }
 }
 
-/** `thinking` adds reported reasoning; thread stats leave it out. */
-export function indexTrajectory(rows: readonly Row[], { thinking = false } = {}) {
+const indexedTrajectories = new WeakMap<
+  readonly Row[],
+  { plain?: ReturnType<typeof buildIndex>; thinking?: ReturnType<typeof buildIndex> }
+>();
+
+function buildIndex(rows: readonly Row[], thinking: boolean) {
   const turns = new Map<string, number>();
   const entries = [];
   const deferred = [];
@@ -60,6 +67,14 @@ export function indexTrajectory(rows: readonly Row[], { thinking = false } = {})
     entries.push({ row, role, turn: current });
   }
   return { entries, turns: turns.size, calls, deferred };
+}
+
+/** `thinking` adds reported reasoning; thread stats leave it out. */
+export function indexTrajectory(rows: readonly Row[], { thinking = false } = {}) {
+  const cached = indexedTrajectories.get(rows) ?? {};
+  indexedTrajectories.set(rows, cached);
+  if (thinking) return (cached.thinking ??= buildIndex(rows, true));
+  return (cached.plain ??= buildIndex(rows, false));
 }
 
 function toolData(item: Item) {
@@ -162,6 +177,19 @@ function describe(item: Item) {
     result: stringify(tool?.result),
     exitCode: tool?.exitCode,
   };
+}
+
+/**
+ * Whether expanding a row must fetch its full item. A file change only carries its patch in the
+ * on-demand detail, so it is fetched when the row is opened rather than for every edit.
+ */
+export function itemNeedsDetailFetch(item: Item) {
+  if (turnItemNeedsDetailFetch(item)) return true;
+  return (
+    item.type === "file_change" &&
+    !item.diffStr?.trim() &&
+    (item.oldStr === undefined || item.newStr === undefined)
+  );
 }
 
 // Immutable projected items retain identity across updates to neighboring rows.

@@ -27,6 +27,7 @@ import { Button } from "../ui/button";
 import { activeQueries, useAgentTree } from "./agentsData";
 import { agentSpan, isAgentActive, parallelStats, type AgentRow } from "./agentsModel";
 import { compact, Tiles } from "./parts";
+import { Badges, ProvenanceLegend, type Confidence } from "./provenance";
 import { SourceName, useSourceInfo } from "./sources";
 import { usageStats } from "./usage";
 import { useZoom, ZoomButtons } from "./zoom";
@@ -87,7 +88,9 @@ export function Agents({
       if (query) appAtomRegistry.refresh(query);
     }
   });
-  const poll = useStableCallback(() => refresh(activeQueries(rows, read)));
+  const poll = useStableCallback(() => {
+    if (document.visibilityState === "visible") refresh(activeQueries(rows, read));
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Wall-clock timers: running bars grow and child thread records are pull-only.
   useEffect(() => {
     if (!running) return;
@@ -117,8 +120,14 @@ export function Agents({
     setOpen(next);
   };
 
+  const confidence: Confidence[] = [
+    ...(rows.length > 0 ? (["measured"] as const) : []),
+    ...(truncated || unavailable || loading ? (["partial"] as const) : []),
+    ...(failed ? (["missing"] as const) : []),
+  ];
   return (
     <div className="flex min-h-0 flex-1 flex-col text-xs" style={{ marginBottom: bottom }}>
+      <ProvenanceLegend kinds={confidence} className="shrink-0 px-4 pt-2" />
       {timed.length > 0 && (
         <div className="shrink-0 space-y-2 px-4 py-2">
           <Tiles
@@ -404,6 +413,10 @@ function ThreadUsage({ thread }: { thread: ScopedThreadRef }) {
         usage.input !== null &&
         " · " +
           gt`Agent thread usage: ${{ input: compact(usage.input) }} input, ${{ output: compact(usage.output) }} output tokens`}
+      <Badges
+        kinds={complete && usage.input !== null ? ["measured"] : ["measured", "missing"]}
+        className="ml-1 align-middle"
+      />
     </p>
   );
 }

@@ -4,6 +4,7 @@ import { Button } from "../ui/button";
 import type { ContextCall, ContextPoint } from "./contextModel";
 import { efficiency } from "./efficiency";
 import { Section, Tiles, compact } from "./parts";
+import { ConfidenceBadge } from "./provenance";
 import { callSummary } from "./turnStats";
 
 export function ContextEfficiency({
@@ -17,7 +18,7 @@ export function ContextEfficiency({
   const usage = efficiency(calls);
   if (!calls.length) return null;
   return (
-    <Section title={gt`Context efficiency · Est.`}>
+    <Section title={gt`Context efficiency · Est.`} badge={<ConfidenceBadge kind="estimated" />}>
       <Tiles
         tiles={[
           [gt`Repeated reads`, compact(usage.reread)],
@@ -62,7 +63,10 @@ export function Growth({
   return (
     <div className="space-y-2 rounded-lg border border-border bg-card p-3">
       <div className="flex items-center gap-2">
-        <span className="mr-auto font-medium">{label}</span>
+        <span className="mr-auto flex items-center gap-2 font-medium">
+          {label}
+          <ConfidenceBadge kind="estimated" />
+        </span>
         {point.itemId && (
           <Button
             size="compact"

@@ -9,16 +9,21 @@ import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { compact, DataTable, height, markAbove, rate, Section, Tiles, useWait } from "./parts";
+import { Badges, ProvenanceLegend, type Confidence } from "./provenance";
 import { SpeedChart, speedOf, type SpeedKind } from "./SpeedChart";
 import { SpeedNote } from "./SpeedDetails";
-import { useThreadRecords } from "./records";
+import { useThreadStats } from "./records";
 import { COLUMN_GAP, columnSize, columnTrack, useZoom, ZoomBar, ZoomButtons } from "./zoom";
-import { modelStats, timeTotals, toolStats, turnSeries, type TurnPoint } from "./turnStats";
+import {
+  modelStats,
+  toolStats,
+  type TimeSplit as TimeSplitTotal,
+  type TurnPoint,
+} from "./turnStats";
 import { evenEdges, sourceSegments } from "./sourceModel";
 import { SourceKey, SourceName, SourcePins, useSourceInfo, type SourceInfo } from "./sources";
-import { HistoryButton } from "./TrajectoryView";
+import { HistoryButton } from "./HistoryButton";
 import { missingValue } from "./trajectory";
-import { measureTurns, sumUsage } from "./usage";
 
 // Colors follow the Trajectory lanes: model violet, tools amber, you blue.
 const PHASES = ["generating", "tools", "user", "compaction"] as const;
@@ -47,7 +52,7 @@ function useFormats() {
   };
 }
 
-function TimeSplit({ total }: { total: ReturnType<typeof timeTotals>["total"] }) {
+function TimeSplit({ total }: { total: TimeSplitTotal }) {
   const format = useFormats();
   const sum = PHASES.reduce((value, phase) => value + total[phase], 0);
   const phases = PHASES.filter((phase) => total[phase] > 0);
@@ -279,13 +284,36 @@ export function Stats({
   const [table, setTable] = useState(false);
   const wait = useWait();
   const [chosenSpeed, setChosenSpeed] = useState<SpeedKind>("writing");
-  const { rows, speeds, history, index, windowed, nodes, loadingNodes, runs, attempts, turns } =
-    useThreadRecords(thread, true);
-  const measured = measureTurns(turns, rows, nodes, history.hasMoreHistory, speeds);
-  const totals = sumUsage(measured);
-  const time = timeTotals(measured);
-  const series = turnSeries(measured, runs, attempts, rows);
+  const stats = useThreadStats(thread, true);
+  const { index, windowed, loadingNodes } = stats;
+  const totals = stats.usage;
+  const time = stats.time();
+  const series = stats.series();
   const info = useSourceInfo(thread.environmentId);
+  const estimated = totals.estimated || totals.incomplete;
+  const sourceKinds: Confidence[] = [
+    ...(totals.input !== null || totals.calls > 0 || series.some((turn) => turn.durationMs !== null)
+      ? (["measured"] as const)
+      : []),
+    ...(stats.recorded || totals.calls > 0 ? (["studio"] as const) : []),
+    ...(estimated ? (["estimated"] as const) : []),
+    ...(windowed || totals.incomplete || stats.partialSteps || stats.partialTurns
+      ? (["partial"] as const)
+      : []),
+    ...(totals.total === null ? (["missing"] as const) : []),
+  ];
+  const speedKinds: Confidence[] = [
+    ...(stats.recorded ? (["studio"] as const) : []),
+    ...(series.some((turn) => turn.usage.estimated || turn.usage.incomplete)
+      ? (["estimated"] as const)
+      : []),
+    ...(series.some(
+      (turn) => turn.usage.averageWriting === null && turn.usage.averageSpeed === null,
+    )
+      ? (["missing"] as const)
+      : []),
+    ...(sourceKinds.includes("partial") ? (["partial"] as const) : []),
+  ];
   const tools = toolStats(index.entries, thread.threadId, series);
   const drawable = (kind: SpeedKind) =>
     series.filter((turn) => speedOf(turn, kind) !== null).length > 1;
@@ -334,9 +362,11 @@ export function Stats({
               : []),
           ]}
         />
+        <ProvenanceLegend kinds={sourceKinds} />
         {drawable(speedKind) && (
           <Section
             title={gt`Speed over time`}
+            badge={<Badges kinds={speedKinds} />}
             action={
               both && (
                 <ToggleGroup
@@ -355,7 +385,7 @@ export function Stats({
             <SpeedChart turns={series} kind={speedKind} info={info} open={open} />
             <SpeedNote
               series={series}
-              recorded={speeds !== null}
+              recorded={stats.recorded}
               environmentId={thread.environmentId}
             />
           </Section>
@@ -365,7 +395,10 @@ export function Stats({
           <p className="py-8 text-center text-muted-foreground">{gt`No events yet`}</p>
         )}
         {time.durationMs > 0 && (
-          <Section title={gt`Where the time went`}>
+          <Section
+            title={gt`Where the time went`}
+            badge={<Badges kinds={[...(time.unknown ? (["partial"] as const) : []), "measured"]} />}
+          >
             <TimeSplit total={time.total} />
             {time.unknown > 0 && (
               <p className="text-2xs text-muted-foreground">
@@ -377,6 +410,7 @@ export function Stats({
         {series.length > 0 && (
           <Section
             title={gt`By turn`}
+            badge={<Badges kinds={sourceKinds} />}
             action={
               <Button
                 size="compact"
@@ -441,7 +475,10 @@ export function Stats({
           </Section>
         )}
         {tools.slowest.length > 0 && (
-          <Section title={gt`Slowest tool calls`}>
+          <Section
+            title={gt`Slowest tool calls`}
+            badge={<Badges kinds={["measured", ...(windowed ? (["partial"] as const) : [])]} />}
+          >
             <ol>
               {tools.slowest.map((call) => (
                 <li key={call.id}>
@@ -477,7 +514,10 @@ export function Stats({
           </Section>
         )}
         {tools.tools.length > 0 && (
-          <Section title={gt`Tools used`}>
+          <Section
+            title={gt`Tools used`}
+            badge={<Badges kinds={["measured", ...(windowed ? (["partial"] as const) : [])]} />}
+          >
             <DataTable
               head={[gt`Tool`, gt`Calls`, gt`Failed`, gt`Time`]}
               rows={tools.tools.map((tool) => ({
@@ -498,7 +538,7 @@ export function Stats({
           </Section>
         )}
         {series.length > 0 && (
-          <Section title={gt`Models`}>
+          <Section title={gt`Models`} badge={<Badges kinds={sourceKinds} />}>
             <DataTable
               head={[
                 gt`Model`,

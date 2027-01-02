@@ -108,7 +108,10 @@ function content(item: Item): Content {
   return value;
 }
 
-/** Whether the synced item left out text that is part of the context. */
+/**
+ * Whether the context breakdown fetches the item's full text. File patches are fetched only when
+ * their Trajectory row is opened instead of for every edit in the thread.
+ */
 export function needsDetail(item: Item) {
   if (item.status === "running" || item.status === "pending") return false;
   if (item.type === "dynamic_tool" && item.outputExpired) return false;
@@ -118,7 +121,9 @@ export function needsDetail(item: Item) {
     case "subagent":
       return turnItemNeedsDetailFetch(item);
     case "file_change":
-      return true;
+      // The wire projection keeps only the file metadata; the patch is fetched on demand when
+      // its Trajectory row is opened instead of for every edit in the thread.
+      return false;
     case "assistant_message":
     case "user_message":
       return item.textOmitted === true;

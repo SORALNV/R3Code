@@ -1,8 +1,5 @@
 import { useGT } from "gt-react";
-import {
-  turnItemDetailRevision,
-  turnItemNeedsDetailFetch,
-} from "@t3tools/client-runtime/work-log/item-detail";
+import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2TurnItem as Item } from "@t3tools/contracts/orchestrationV2";
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
@@ -11,7 +8,14 @@ import { useTurnItemDetail } from "~/state/queries";
 import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
-import { missingValue, type Entry, type EventData, type Role, stringify } from "./trajectory";
+import {
+  itemNeedsDetailFetch,
+  missingValue,
+  type Entry,
+  type EventData,
+  type Role,
+  stringify,
+} from "./trajectory";
 import { TrajectoryDiff } from "./TrajectoryDiff";
 
 const colors = {
@@ -243,7 +247,7 @@ export const EventRow = memo(function EventRow({
         {expanded && (
           <div className="space-y-3 bg-muted/25 p-3">
             {warning && <p className="text-warning-foreground">{maskCredentials(warning)}</p>}
-            {turnItemNeedsDetailFetch(row.item) && item === row.item && (
+            {itemNeedsDetailFetch(row.item) && item === row.item && (
               <LoadDetail row={row} environmentId={environmentId} onLoad={onLoad} />
             )}
             {tool ? (

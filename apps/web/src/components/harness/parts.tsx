@@ -28,16 +28,21 @@ export function useWait() {
 export function Section({
   title,
   action,
+  badge,
   children,
 }: {
   title: string;
   action?: ReactNode;
+  badge?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section aria-label={title} className="space-y-2">
       <div className="flex min-h-6 items-center justify-between gap-2">
-        <h3 className="font-medium">{title}</h3>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="font-medium">{title}</h3>
+          {badge}
+        </div>
         {action}
       </div>
       {children}

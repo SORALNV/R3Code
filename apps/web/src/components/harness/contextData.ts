@@ -10,25 +10,40 @@ import { contextTimeline, needsDetail, turnInputSeries } from "./contextModel";
 import { useThreadRecords } from "./records";
 import { threadSources } from "./sourceModel";
 import { useArchivedOutputs } from "./Studio";
-import { useContextBreakdowns, useTurnRecords } from "./studioData";
+import { useContextBreakdowns } from "./studioData";
 import { turnNumbers } from "./turnStats";
 
-const AT_ONCE = 8;
+const AT_ONCE = 4;
 // Outputs come one item per request, so a long history loads in steps the reader can extend.
-const STEP = 2_000;
-const PUBLISH_MS = 1_000;
+const STEP = 256;
+const PUBLISH_MS = 500;
 
 // Synced items are immutable, so an answer holds for as long as its item is in memory.
 const loadedDetails = new WeakMap<Item, Item>();
 
 /** The thread's context over time, fetching the text the synced items left out. */
 export function useContextData(thread: ScopedThreadRef, initialLimit = STEP) {
-  const { rows, history, index, windowed, nodes, loadingNodes, runs, attempts, turns } =
-    useThreadRecords(thread, true);
-  const [limit, setLimit] = useState(initialLimit);
-  // Newest first: the current context is what matters.
-  const wanted = rows.filter(({ item }) => needsDetail(item)).toReversed();
   const { environmentId } = thread;
+  const {
+    rows,
+    history,
+    index,
+    windowed,
+    nodes,
+    loadingNodes,
+    runs,
+    attempts,
+    turns,
+    speeds: turnRecords,
+  } = useThreadRecords(thread, true);
+  const [limit, setLimit] = useState(initialLimit);
+  // Newest first: the current context is what matters. A row repeated in the timeline
+  // (for example an inherited item) is fetched once.
+  const unique = new Map<string, (typeof rows)[number]>();
+  for (const row of rows.toReversed()) {
+    if (needsDetail(row.item) && !unique.has(row.item.id)) unique.set(row.item.id, row);
+  }
+  const wanted = [...unique.values()];
   const detailsAtom = Atom.make((get) => {
     const details = new Map<string, Item | null>();
     const queue = wanted.slice(0, limit);
@@ -100,7 +115,7 @@ export function useContextData(thread: ScopedThreadRef, initialLimit = STEP) {
   const archivedOutputs = useArchivedOutputs(thread);
   const running = turns.some((turn) => turn.startedAt && !turn.completedAt);
   const breakdowns = useContextBreakdowns(thread, running);
-  const turnRecords = useTurnRecords(thread, running);
+
   const numbers = turnNumbers(turns, runs, attempts, rows);
   const timeline = contextTimeline({
     archivedOutputs,
@@ -110,7 +125,7 @@ export function useContextData(thread: ScopedThreadRef, initialLimit = STEP) {
     rows,
     nodes,
     windowed,
-    resolve: (item) => details.get(item.id) ?? undefined,
+    resolve: (item) => details.get(item.id) ?? loadedDetails.get(item) ?? undefined,
   });
   const turnInputs = turnInputSeries({
     turns,
@@ -124,6 +139,7 @@ export function useContextData(thread: ScopedThreadRef, initialLimit = STEP) {
     turnInputs,
     rows,
     sources: threadSources(turns, runs, attempts, rows).byTurn,
+    recorded: turnRecords !== null,
     index,
     history,
     windowed,

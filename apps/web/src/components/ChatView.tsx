@@ -1,4 +1,4 @@
-import { Agents } from "./harness/Agents";
+import { Agents, ContextView, Stats, Telemetry, Trajectory } from "./harness/lazyViews";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -50,10 +50,7 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
-import { HarnessTabs, Trajectory, type HarnessView } from "./harness/TrajectoryView";
-import { ContextView } from "./harness/ContextView";
-import { Stats } from "./harness/Stats";
-import { Telemetry } from "./harness/Telemetry";
+import { HarnessTabs, type HarnessView } from "./harness/HarnessTabs";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";

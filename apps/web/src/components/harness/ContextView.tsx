@@ -9,12 +9,22 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ContextChart, type ContextChartPoint } from "./ContextChart";
+import {
+  PART_COLOR,
+  PART_FILL,
+  PART_OPACITY,
+  STUDIO_PARTS,
+  partColor,
+  partLabel,
+  usePartLabels,
+} from "./contextParts";
 import { useContextData } from "./contextData";
 import { PARTS, type ContextCall, type ContextPoint } from "./contextModel";
 import { compact, DataTable, height, markAbove, Section, Tiles } from "./parts";
+import { Badges, ConfidenceBadge, ProvenanceLegend, type Confidence } from "./provenance";
 import { evenEdges, sourceSegments, type Source } from "./sourceModel";
 import { SourceKey, SourceName, SourcePins, useSourceInfo, type SourceInfo } from "./sources";
-import { HistoryButton } from "./TrajectoryView";
+import { HistoryButton } from "./HistoryButton";
 import { missingValue } from "./trajectory";
 import { callSummary } from "./turnStats";
 import {
@@ -27,84 +37,7 @@ import {
   ZoomButtons,
 } from "./zoom";
 
-const PART_COLOR = {
-  system: "bg-muted-foreground/75",
-  tools: "bg-sky-500",
-  mcp: "bg-indigo-500",
-  instructions: "bg-emerald-600",
-  hooks: "bg-rose-500",
-  carry: "bg-cyan-600",
-  handoff: "bg-lime-600",
-  other: "bg-muted-foreground/45",
-  reasoning: "bg-chart-reasoning",
-  user: "bg-blue-500",
-  call: "bg-chart-call",
-  reply: "bg-chart-model",
-  result: "bg-chart-tool",
-};
-
-const PART_FILL: Record<keyof typeof PART_COLOR, string> = {
-  system: "var(--color-muted-foreground)",
-  tools: "var(--color-sky-500)",
-  mcp: "var(--color-indigo-500)",
-  instructions: "var(--color-emerald-600)",
-  hooks: "var(--color-rose-500)",
-  carry: "var(--color-cyan-600)",
-  handoff: "var(--color-lime-600)",
-  other: "var(--color-muted-foreground)",
-  reasoning: "var(--color-chart-reasoning)",
-  user: "var(--color-blue-500)",
-  call: "var(--color-chart-call)",
-  reply: "var(--color-chart-model)",
-  result: "var(--color-chart-tool)",
-};
-
-const PART_OPACITY: Partial<Record<keyof typeof PART_COLOR, number>> = {
-  system: 0.75,
-  other: 0.45,
-};
-
-export const STUDIO_PARTS = new Set<(typeof PARTS)[number]>([
-  "tools",
-  "mcp",
-  "instructions",
-  "hooks",
-]);
-
-export function partColor(part: keyof typeof PART_COLOR, point?: ContextPoint) {
-  return part === "other" && point && (!point.known || point.pending)
-    ? "bg-chart-unknown dark:inset-ring dark:inset-ring-white/35"
-    : PART_COLOR[part];
-}
-
-export function usePartLabels() {
-  const gt = useGT();
-  return {
-    system: gt`System / Tools`,
-    systemPrompt: gt`System prompt`,
-    tools: gt`Tool schemas`,
-    mcp: gt`MCP tools`,
-    instructions: gt`Skills & instructions`,
-    hooks: gt`Hooks`,
-    carry: gt`Retained after compaction`,
-    handoff: gt`Handoff text`,
-    other: gt`Other overhead`,
-    reasoning: gt`Thinking`,
-    user: gt`Your messages`,
-    call: gt`Tool calls`,
-    reply: gt`Replies`,
-    result: gt`Tool results`,
-  };
-}
-
-export function partLabel(
-  part: (typeof PARTS)[number],
-  labels: ReturnType<typeof usePartLabels>,
-  point?: ContextPoint,
-) {
-  if (part === "system" && point?.hasBreakdown) return labels.systemPrompt;
-  return labels[part];
-}
+export { STUDIO_PARTS, partColor, partLabel, usePartLabels } from "./contextParts";
 
 const percent = (value: number, total: number | null) => {
   if (!total) return missingValue;
@@ -392,7 +325,7 @@ function ToolContext({
   if (!calls.length) return null;
   return (
     <>
-      <Section title={gt`Context used by each tool`}>
+      <Section title={gt`Context used by each tool`} badge={<ConfidenceBadge kind="estimated" />}>
         <DataTable
           head={[gt`Tool`, gt`Calls`, gt`Input`, gt`Results`, gt`Share`]}
           rows={ranked.map(([name, tool]) => ({
@@ -419,7 +352,10 @@ function ToolContext({
           }))}
         />
       </Section>
-      <Section title={gt`Largest items in the context`}>
+      <Section
+        title={gt`Largest items in the context`}
+        badge={<ConfidenceBadge kind="estimated" />}
+      >
         <ol>
           {largest.map((call) => {
             const summary = maskCredentials(callSummary(call.item))
@@ -566,6 +502,28 @@ export function ContextView({
     ({ item }) => item.type === "compaction" && item.status === "completed",
   ).length;
   const partial = data.history.hasMoreHistory || !!data.history.gaps?.length;
+  const latestKinds: Confidence[] = [
+    ...(used !== null || max !== null ? (["measured"] as const) : (["missing"] as const)),
+    ...(latest?.hasBreakdown ? (["studio"] as const) : []),
+    ...(latest?.parts && !latest.hasBreakdown ? (["estimated"] as const) : []),
+    ...(latest && (!latest.known || latest.pending) ? (["partial"] as const) : []),
+    ...(data.failed ? (["partial"] as const) : []),
+  ];
+  const sourceKinds: Confidence[] = [
+    ...(used !== null || max !== null || points.length > 0
+      ? (["measured"] as const)
+      : (["missing"] as const)),
+    ...(points.some((point) => point.hasBreakdown) || data.recorded ? (["studio"] as const) : []),
+    ...(points.some((point) => point.parts && !point.hasBreakdown) || growth.length > 0
+      ? (["estimated"] as const)
+      : []),
+    ...(data.windowed ||
+    data.failed ||
+    data.total > data.requested ||
+    points.some((point) => point.pending || !point.known)
+      ? (["partial"] as const)
+      : []),
+  ];
 
   const unknownSegment = (point: ContextPoint) => ({
     key: "unknown",
@@ -671,8 +629,10 @@ export function ContextView({
             )}
           </div>
         )}
+        <ProvenanceLegend kinds={sourceKinds} />
         <Section
           title={gt`Current context`}
+          badge={<Badges kinds={latestKinds} />}
           action={data.windowed && <HistoryButton thread={thread} anchors={data.index.deferred} />}
         >
           <p className="flex flex-wrap items-baseline gap-2">
@@ -751,6 +711,7 @@ export function ContextView({
         {points.length > 0 && (
           <Section
             title={gt`Context over time`}
+            badge={<Badges kinds={sourceKinds} />}
             action={
               <div className="flex gap-2">
                 {!table && (
@@ -841,7 +802,18 @@ export function ContextView({
           </Section>
         )}
         {turnInputs.length > 0 && (
-          <Section title={gt`Input sent and cache, by turn`}>
+          <Section
+            title={gt`Input sent and cache, by turn`}
+            badge={
+              <Badges
+                kinds={[
+                  ...(data.turnInputs.length ? (["measured"] as const) : (["missing"] as const)),
+                  ...(data.recorded ? (["studio"] as const) : []),
+                  ...(data.windowed ? (["partial"] as const) : []),
+                ]}
+              />
+            }
+          >
             <Columns
               columns={recentInputs.map(({ entry, label, total, segments, hit }) => ({
                 key: entry.key,

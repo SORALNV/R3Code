@@ -4,6 +4,7 @@ import { GaugeIcon } from "lucide-react";
 import { r3 } from "../r3code/runtime";
 import { Button } from "../ui/button";
 import { DataTable, rate, useWait } from "./parts";
+import { ProvenanceLegend, type Confidence } from "./provenance";
 import type { useThreadStats } from "./records";
 import { SourceName, useSourceInfo } from "./sources";
 import { missingValue } from "./trajectory";
@@ -61,11 +62,21 @@ export function SpeedDetails({
     rate(averageSpeed, estimated),
   ];
   const head = [gt`Output speed`, gt`Including waits`] as const;
+  const kinds: Confidence[] = [
+    ...(usage.input !== null || usage.calls > 0 || usage.latestSpeed !== null
+      ? (["measured"] as const)
+      : []),
+    ...(stats.recorded || usage.calls > 0 ? (["studio"] as const) : []),
+    ...(usage.estimated || usage.incomplete ? (["estimated"] as const) : []),
+    ...(stats.partialUsage ? (["partial"] as const) : []),
+    ...(usage.total === null ? (["missing"] as const) : []),
+  ];
   return (
     <div className="space-y-3 text-xs tabular-nums">
       <h3 className="flex items-center gap-2 text-sm font-medium">
         <GaugeIcon className="size-4" /> {gt`Speed`}
       </h3>
+      <ProvenanceLegend kinds={kinds} />
       <DataTable
         head={["", ...head]}
         rows={[

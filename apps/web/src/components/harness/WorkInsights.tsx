@@ -8,6 +8,7 @@ import { TriangleAlertIcon, ArrowUpRightIcon, Volume2Icon, SquareIcon } from "lu
 import { Button } from "../ui/button";
 import { useInsights } from "./insights";
 import { Section, compact } from "./parts";
+import { Badges, ProvenanceLegend, type Confidence } from "./provenance";
 import { ZoomBar } from "./zoom";
 import { maskCredentials } from "~/lib/credentialMasking";
 import { cn } from "~/lib/utils";
@@ -136,12 +137,17 @@ export function WorkInsights({
   const duration = (ms: number | null) =>
     ms === null ? missingValue : ms === 0 ? "0s" : formatDuration(ms, m);
   if (!phases.length && !warnings.length) return null;
+  const measured: Confidence[] = ["measured", ...(partial ? (["partial"] as const) : [])];
   return (
     <div className="space-y-5">
+      <ProvenanceLegend
+        kinds={["measured", "estimated", ...(partial ? (["partial"] as const) : [])]}
+      />
       <Briefing text={partial ? gt`Loaded history only.` + " " + text : text} />
       {!!(count || retries) && (
         <Section
           title={gt`Warnings` + " · " + count}
+          badge={<Badges kinds={measured} />}
           action={
             count > 4 ? (
               <Button size="compact" variant="ghost-muted" onClick={() => setAll(!all)}>
@@ -173,6 +179,7 @@ export function WorkInsights({
       )}
       <Section
         title={gt`Verification`}
+        badge={<Badges kinds={measured} />}
         action={
           checks.length > latest.length ? (
             <Button size="compact" variant="ghost-muted" onClick={() => setHistory(!history)}>
@@ -226,7 +233,10 @@ export function WorkInsights({
         <p className="text-2xs text-muted-foreground">{gt`Only recognized commands are shown. Passed means exit code 0, not full test coverage.`}</p>
       </Section>
       {!!summary.length && (
-        <Section title={gt`Work phases · Est.`}>
+        <Section
+          title={gt`Work phases · Est.`}
+          badge={<Badges kinds={["estimated", ...(partial ? (["partial"] as const) : [])]} />}
+        >
           <ZoomBar className="gap-0.5">
             {summary.map((g) => (
               <span key={g.label} className={g.color} style={{ flex: g.count }} />

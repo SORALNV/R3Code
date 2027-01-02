@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import {
@@ -13,14 +14,38 @@ import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { sourceKey, type Source, type SourceSegment } from "./sourceModel";
 
+const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+
+type SourceEntries = ReturnType<typeof brandProviderInstanceEntries>;
+const sourceCache = new WeakMap<
+  object,
+  WeakMap<object, { entries: SourceEntries; byId: Map<string, SourceEntries[number]> }>
+>();
+
 /** How to name and draw each provider and model of one environment. */
 export function useSourceInfo(environmentId: EnvironmentId) {
-  const providers = useEnvironmentProviders().get(environmentId) ?? [];
+  const providers = useEnvironmentProviders().get(environmentId) ?? NO_PROVIDERS;
   const settings = useEnvironmentSettings(environmentId);
-  const entries = brandProviderInstanceEntries(deriveProviderInstanceEntries(providers), settings);
-  const byId = new Map<string, (typeof entries)[number]>(
-    entries.map((entry) => [entry.instanceId, entry]),
-  );
+  let bySettings = sourceCache.get(providers);
+  if (!bySettings) {
+    bySettings = new WeakMap();
+    sourceCache.set(providers, bySettings);
+  }
+  let cached = bySettings.get(settings);
+  if (!cached) {
+    const entries = brandProviderInstanceEntries(
+      deriveProviderInstanceEntries(providers),
+      settings,
+    );
+    cached = {
+      entries,
+      byId: new Map<string, (typeof entries)[number]>(
+        entries.map((entry) => [entry.instanceId, entry]),
+      ),
+    };
+    bySettings.set(settings, cached);
+  }
+  const { entries, byId } = cached;
   return (source: Source) => {
     // A removed instance keeps its id, which for a default one is the harness name.
     const entry = byId.get(source.instanceId);

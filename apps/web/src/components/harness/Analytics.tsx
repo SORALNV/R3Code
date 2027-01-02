@@ -36,6 +36,7 @@ import {
 import { DatasetPanel } from "./DatasetPanel";
 import { Studio } from "./Studio";
 import { compact, DataTable, height, Section, Tiles } from "./parts";
+import { Badges, ConfidenceBadge, ProvenanceLegend, type Confidence } from "./provenance";
 import { missingValue } from "./trajectory";
 
 const BATCHES = [10, 25, 50];
@@ -315,6 +316,25 @@ export function Analytics({
   const samples = filterSamples(all, filters);
   const groups = groupSamples(samples, dimension);
   const sampledThreads = new Set(samples.map((sample) => sample.threadKey)).size;
+  const estimatedSamples = samples.filter((sample) => sample.estimatedTokens).length;
+  const studioSamples = samples.filter((sample) => sample.studio).length;
+  const partialSamples = samples.filter(
+    (sample) =>
+      sample.verifications === null ||
+      sample.compactions === null ||
+      sample.reads === null ||
+      sample.durationMs === null,
+  ).length;
+  const missingSamples = samples.filter(
+    (sample) => sample.tokens === null || sample.input === null || sample.speedSeconds === null,
+  ).length;
+  const analyticsKinds: Confidence[] = [
+    ...(samples.length ? (["measured"] as const) : []),
+    ...(studioSamples ? (["studio"] as const) : []),
+    ...(estimatedSamples ? (["estimated"] as const) : []),
+    ...(partialSamples ? (["partial"] as const) : []),
+    ...(missingSamples ? (["missing"] as const) : []),
+  ];
 
   const nameOf = (of: Dimension, value: string) =>
     of === "project" ? (projectTitles.get(value) ?? value) : value || gt`Default`;
@@ -341,6 +361,11 @@ export function Analytics({
       <span className="ml-1 text-2xs text-muted-foreground">
         {value.n}/{of}
       </span>
+      {value.value === null ? (
+        <ConfidenceBadge kind="missing" className="ml-1 align-middle" />
+      ) : value.n < of ? (
+        <ConfidenceBadge kind="partial" className="ml-1 align-middle" />
+      ) : null}
     </span>
   );
 
@@ -492,6 +517,7 @@ export function Analytics({
             [labels.metric.cache, labels.format("cache", measure(samples, "cache").value)],
           ]}
         />
+        {samples.length > 0 && <ProvenanceLegend kinds={analyticsKinds} />}
         {!samples.length && (
           <p className="py-4 text-center text-muted-foreground">
             {gt`Analyze threads to compare them.`}
@@ -500,7 +526,7 @@ export function Analytics({
 
         {samples.length > 0 && (
           <>
-            <Section title={gt`Comparison`}>
+            <Section title={gt`Comparison`} badge={<Badges kinds={analyticsKinds} />}>
               <div className="grid grid-cols-2 gap-2">
                 <Select
                   label={gt`Compare by`}
@@ -560,6 +586,7 @@ export function Analytics({
 
             <Section
               title={gt`Over time`}
+              badge={<Badges kinds={analyticsKinds} />}
               action={
                 <Button
                   size="compact"
@@ -639,7 +666,7 @@ export function Analytics({
         </Section>
 
         {tasks.length > 0 && (
-          <Section title={gt`Task groups`}>
+          <Section title={gt`Task groups`} badge={<ConfidenceBadge kind="estimated" />}>
             {tasks.map((task) => (
               <div key={analyzed[task.members[0]!]}>
                 <h4 className="text-muted-foreground">

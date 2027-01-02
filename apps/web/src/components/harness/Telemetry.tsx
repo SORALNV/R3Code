@@ -19,9 +19,10 @@ import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { useContextData } from "./contextData";
 import { PARTS } from "./contextModel";
-import { partColor, partLabel, STUDIO_PARTS, usePartLabels } from "./ContextView";
+import { partColor, partLabel, STUDIO_PARTS, usePartLabels } from "./contextParts";
 import { tokenDetails } from "./metrics";
 import { rate } from "./parts";
+import { ProvenanceLegend, type Confidence } from "./provenance";
 import { useThreadStats } from "./records";
 import { SpeedDetails } from "./SpeedDetails";
 import { missingValue } from "./trajectory";
@@ -58,6 +59,13 @@ function Usage({ stats }: { stats: Stats }) {
   const gt = useGT();
   const { usage, partialUsage, partialSteps } = stats;
   const more = partialUsage ? "+" : "";
+  const kinds: Confidence[] = [
+    ...(usage.input !== null || usage.calls > 0 ? (["measured"] as const) : []),
+    ...(stats.recorded || usage.calls > 0 ? (["studio"] as const) : []),
+    ...(usage.estimated || usage.incomplete ? (["estimated"] as const) : []),
+    ...(partialUsage ? (["partial"] as const) : []),
+    ...(usage.total === null ? (["missing"] as const) : []),
+  ];
   const notes = [
     usage.estimated &&
       gt`Turns without reported usage add an output estimate from text. Their input is not counted.`,
@@ -76,6 +84,7 @@ function Usage({ stats }: { stats: Stats }) {
             : (usage.estimated ? "≈" : "") + tokens(usage.total) + more}
         </span>
       </div>
+      <ProvenanceLegend kinds={kinds} />
       <Rows
         rows={[
           [gt`Cache hit`, usage.hitRate === null ? missingValue : Math.round(usage.hitRate) + "%"],
@@ -122,7 +131,7 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
       return usage && usage.usageStatus !== "unavailable" && !usage.localCommand;
     }) ?? providerTurns.at(-1);
   const { input, cached, hitRate, output, reasoning } = tokenDetails(context, turn);
-  const data = useContextData(thread, 600);
+  const data = useContextData(thread);
   const latest = data.points.findLast(
     (point) => point.kind === "turn" && (!provider || point.thread === provider),
   );
@@ -152,6 +161,13 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
     [gt`Free`, free, "bg-muted-foreground/10"] as const,
   ];
   const threshold = latest?.threshold ?? context?.autoCompactThreshold ?? null;
+  const kinds: Confidence[] = [
+    ...(used !== null || max !== null ? (["measured"] as const) : (["missing"] as const)),
+    ...(latest?.hasBreakdown ? (["studio"] as const) : []),
+    ...(latest?.parts && !latest.hasBreakdown ? (["estimated"] as const) : []),
+    ...(latest && (!latest.known || latest.pending) ? (["partial"] as const) : []),
+    ...(data.failed ? (["partial"] as const) : []),
+  ];
   return (
     <div className="space-y-3 text-xs tabular-nums">
       <div className="flex justify-between font-medium">
@@ -160,6 +176,7 @@ function Breakdown({ thread, context, onOpenContext }: Props & { onOpenContext: 
           {count(used)} / {count(max)}
         </span>
       </div>
+      <ProvenanceLegend kinds={kinds} />
       <div className="flex h-2 overflow-hidden rounded-full bg-muted">
         {parts.map(([name, value, color]) => (
           <span

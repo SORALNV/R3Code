@@ -36,6 +36,8 @@ export interface TurnSample {
   readonly durationMs: number | null;
   readonly tokens: number | null;
   readonly estimatedTokens: boolean;
+  /** At least one turn's counts came from R3Code Studio logs. */
+  readonly studio: boolean;
   readonly input: number | null;
   readonly cached: number | null;
   readonly speedTokens: number | null;
@@ -156,6 +158,7 @@ export function turnSamples(
         durationMs: run.completedAt ? millis(run.completedAt) - millis(run.startedAt) : null,
         tokens: inputKnown && outputKnown ? usage.input! + usage.output : null,
         estimatedTokens: usage.estimated,
+        studio: own.some((value) => value.record !== undefined),
         input: cacheKnown ? usage.input : null,
         cached: cacheKnown ? usage.cached : null,
         speedTokens: timed.length ? timed.reduce((sum, value) => sum + value.output, 0) : null,

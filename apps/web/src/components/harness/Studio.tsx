@@ -3,14 +3,32 @@ import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { fetchStudio, studioOrigin, studioUrl, useStudio } from "./studioData";
+import {
+  fetchStudio,
+  normalizeStudioSetting,
+  STUDIO_AUTO,
+  studioOrigin,
+  studioUrl,
+  useStudioStatus,
+} from "./studioData";
 
 export function Studio({ thread }: { thread: ScopedThreadRef | null }) {
   const gt = useGT();
-  const [saved, save] = useStudio(thread?.environmentId ?? null);
+  const environmentId = thread?.environmentId ?? null;
+  const studio = useStudioStatus(environmentId);
+  const { setting, resolved, origin, status, save, refreshHealth, supported } = studio;
   const [edited, setDraft] = useState<string | null>(null);
-  const draft = edited ?? saved;
-  const origin = studioOrigin(draft);
+  const savedValue = setting === STUDIO_AUTO ? origin : setting;
+  const draft = edited ?? savedValue;
+  const normalized = normalizeStudioSetting(draft);
+  const savedNormalized = normalizeStudioSetting(savedValue);
+  const dirty =
+    normalized === null ? draft.trim() !== savedValue.trim() : normalized !== savedNormalized;
+  const openOrigin = normalized === STUDIO_AUTO ? origin : studioOrigin(draft);
+  const openHref =
+    openOrigin &&
+    openOrigin + "/" + (thread ? "?thread=" + encodeURIComponent(thread.threadId) : "");
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <label htmlFor="studio-url" className="font-medium">
@@ -22,29 +40,77 @@ export function Studio({ thread }: { thread: ScopedThreadRef | null }) {
         placeholder="https://macstudio.…ts.net:8454"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
+        aria-invalid={normalized === null}
       />
       <Button
+        type="button"
         size="compact"
-        disabled={(!origin && !!draft) || saved === origin}
-        onClick={() => save(origin)}
+        disabled={normalized === null || !dirty}
+        onClick={() => {
+          if (normalized === null) return;
+          save(normalized);
+          setDraft(null);
+        }}
       >{gt`Save`}</Button>
-      {origin && (
-        <a
-          className="underline"
-          target="_blank"
-          rel="noopener noreferrer"
-          href={origin + "/" + (thread ? "?thread=" + encodeURIComponent(thread.threadId) : "")}
-        >
+      <Button
+        type="button"
+        size="compact"
+        variant={setting === STUDIO_AUTO ? "secondary" : "ghost"}
+        disabled={setting === STUDIO_AUTO && !dirty}
+        onClick={() => {
+          save(STUDIO_AUTO);
+          setDraft(null);
+        }}
+      >{gt`Auto`}</Button>
+      <Button
+        type="button"
+        size="compact"
+        variant={setting === "" ? "secondary" : "ghost"}
+        disabled={setting === "" && !dirty}
+        onClick={() => {
+          save("");
+          setDraft(null);
+        }}
+      >{gt`Disable`}</Button>
+      {normalized === null ? (
+        <span role="alert" className="text-xs text-destructive">
+          {gt`Use an HTTPS .ts.net address on port 8454.`}
+        </span>
+      ) : resolved.state === "disabled" ? (
+        <span className="text-xs text-muted-foreground">{gt`Off`}</span>
+      ) : resolved.state === "t3-connect" ? (
+        <span className="text-xs text-muted-foreground">{gt`Unavailable over T3 Connect`}</span>
+      ) : resolved.state === "unavailable" ? (
+        <span className="text-xs text-muted-foreground">{gt`Unavailable for this host`}</span>
+      ) : supported && status.state === "checking" ? (
+        <span className="text-xs text-muted-foreground">{gt`Checking Studio…`}</span>
+      ) : supported && status.state === "reachable" ? (
+        <span className="text-xs text-muted-foreground">
+          {status.version !== null
+            ? gt`Reachable · Studio ${{ version: status.version }}`
+            : gt`Reachable · version unknown`}
+        </span>
+      ) : supported && status.state === "unreachable" ? (
+        <span className="inline-flex items-center gap-1 text-xs text-destructive">
+          {gt`Unreachable`}
+          <Button type="button" size="compact" variant="ghost" onClick={refreshHealth}>
+            {gt`Retry`}
+          </Button>
+        </span>
+      ) : null}
+      {openHref ? (
+        <a className="underline" target="_blank" rel="noopener noreferrer" href={openHref}>
           {gt`Open`} ↗
         </a>
-      )}
+      ) : null}
     </div>
   );
 }
 
 export function useArchivedOutputs(thread: ScopedThreadRef) {
-  const [origin] = useStudio(thread.environmentId);
-  const url = studioUrl(origin, "/counts", thread);
+  const studio = useStudioStatus(thread.environmentId);
+  const url =
+    studio.status.state === "reachable" ? studioUrl(studio.status.origin, "/counts", thread) : "";
   const [snapshot, setSnapshot] = useState<{ url: string; counts: Map<string, number> } | null>(
     null,
   );

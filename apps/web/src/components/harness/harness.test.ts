@@ -5,12 +5,13 @@ import type {
   OrchestrationV2ExecutionNode,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ProviderTurn,
+  OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import { makeStreamingWorkTimelineFixture } from "../../test-fixtures";
-import { indexTrajectory, describeItem, matches } from "./trajectory";
-import { contextTimeline, turnInputSeries } from "./contextModel";
+import { indexTrajectory, describeItem, itemNeedsDetailFetch, matches } from "./trajectory";
+import { contextTimeline, needsDetail, turnInputSeries } from "./contextModel";
 import { estimateTokens, tokenDetails } from "./metrics";
 import { resolveOrigin } from "./studioData";
 import { measureTurns, stepCounts, sumUsage, usageStats } from "./usage";
@@ -152,6 +153,21 @@ it("takes the harness's own counts when T3 has none or missed some", () => {
   // A few tokens in one packet are no measure of speed.
   const short = { ...record, output: 40, streamed: 40, streaming: 0.01 };
   expect(measure(reported, short).averageWriting).toBeNull();
+});
+
+it("fetches a file change's patch only when its row is opened", () => {
+  const fileChange = (extra: object) =>
+    ({
+      id: "edit",
+      type: "file_change",
+      fileName: "app.ts",
+      status: "completed",
+      ...extra,
+    }) as unknown as OrchestrationV2TurnItem;
+  const trimmed = fileChange({ changes: [{ operation: "edit", path: "app.ts" }] });
+  expect(needsDetail(trimmed)).toBe(false);
+  expect(itemNeedsDetailFetch(trimmed)).toBe(true);
+  expect(itemNeedsDetailFetch(fileChange({ diffStr: "--- a/app.ts\n+++ b/app.ts" }))).toBe(false);
 });
 
 it("looks for Studio next to the server until an address is saved", () => {

@@ -185,7 +185,7 @@ export function useUsage(
   const refresh = (nextInput?: UsageSummaryInput) => {
     const resolved = nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput);
     for (const environment of selectedEnvironments) {
-      if (!environment.isConnected) continue;
+      if (!environment.isConnected || !environment.canReadDiagnostics) continue;
       const url = studioUsageUrl(
         environment.environmentId,
         readPreparedConnection(environment.environmentId)?.httpBaseUrl,

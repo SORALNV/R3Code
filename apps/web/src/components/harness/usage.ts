@@ -132,6 +132,15 @@ function waitKind(type: Item["type"] | Node["kind"]) {
   return type === "compaction" ? "compaction" : "tools";
 }
 
+const NO_NODES = {};
+const NO_RECORDS = {};
+
+type MeasuredTurns = ReturnType<typeof measureTurnsUncached>;
+const measuredCache = new WeakMap<
+  object,
+  WeakMap<object, WeakMap<object, WeakMap<object, { truncated: boolean; result: MeasuredTurns }>>>
+>();
+
 /**
  * Time and output of each provider turn. A finished turn without reported usage (some harnesses
  * never report it) adds an output estimate from its loaded text.
@@ -142,6 +151,37 @@ export function measureTurns(
   nodes: readonly Node[] | null,
   truncated = false,
   records: TurnRecords | null = null,
+) {
+  let byRows = measuredCache.get(turns);
+  if (!byRows) {
+    byRows = new WeakMap();
+    measuredCache.set(turns, byRows);
+  }
+  let byNodes = byRows.get(rows);
+  if (!byNodes) {
+    byNodes = new WeakMap();
+    byRows.set(rows, byNodes);
+  }
+  const nodesKey = nodes ?? NO_NODES;
+  let byRecords = byNodes.get(nodesKey);
+  if (!byRecords) {
+    byRecords = new WeakMap();
+    byNodes.set(nodesKey, byRecords);
+  }
+  const recordsKey = records ?? NO_RECORDS;
+  const cached = byRecords.get(recordsKey);
+  if (cached && cached.truncated === truncated) return cached.result;
+  const result = measureTurnsUncached(turns, rows, nodes, truncated, records);
+  byRecords.set(recordsKey, { truncated, result });
+  return result;
+}
+
+function measureTurnsUncached(
+  turns: readonly ProviderTurn[],
+  rows: readonly Row[],
+  nodes: readonly Node[] | null,
+  truncated: boolean,
+  records: TurnRecords | null,
 ) {
   const items = new Map<string, Item[]>();
   const waits = new Map<string, Waits>();
@@ -215,8 +255,18 @@ const MIN_STREAMED = 100;
 const writingSpeed = ({ streamed, streaming }: Pick<TurnRecord, "streamed" | "streaming">) =>
   streamed >= MIN_STREAMED && streaming > 0 ? streamed / streaming : null;
 
+const usageCache = new WeakMap<readonly MeasuredTurn[], ReturnType<typeof sumUsageUncached>>();
+
 /** Sums measured turns; the same figures describe a thread, a model or one turn. */
 export function sumUsage(turns: readonly MeasuredTurn[]) {
+  const cached = usageCache.get(turns);
+  if (cached) return cached;
+  const result = sumUsageUncached(turns);
+  usageCache.set(turns, result);
+  return result;
+}
+
+function sumUsageUncached(turns: readonly MeasuredTurn[]) {
   let estimated = false;
   let incomplete = false;
   let input: number | null = null;

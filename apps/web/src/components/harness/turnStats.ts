@@ -31,8 +31,18 @@ function groupBy<T, K>(values: readonly T[], key: (value: T) => K) {
   return groups;
 }
 
+const timeCache = new WeakMap<readonly MeasuredTurn[], ReturnType<typeof computeTimeTotals>>();
+
 /** Where the measured time went. Turns whose tool timings are unknown are left out and counted. */
 export function timeTotals(turns: readonly MeasuredTurn[]) {
+  const cached = timeCache.get(turns);
+  if (cached) return cached;
+  const result = computeTimeTotals(turns);
+  timeCache.set(turns, result);
+  return result;
+}
+
+function computeTimeTotals(turns: readonly MeasuredTurn[]) {
   let total = NO_TIME;
   let durationMs = 0;
   let unknown = 0;
@@ -48,7 +58,41 @@ export function timeTotals(turns: readonly MeasuredTurn[]) {
  * One point per user turn, numbered like the Trajectory. A run can hold several provider turns
  * (steering, retries); they add up.
  */
+type TurnSeries = ReturnType<typeof computeTurnSeries>;
+const seriesCache = new WeakMap<
+  readonly MeasuredTurn[],
+  WeakMap<readonly Run[], WeakMap<readonly Attempt[], WeakMap<readonly Row[], TurnSeries>>>
+>();
+
 export function turnSeries(
+  measured: readonly MeasuredTurn[],
+  runs: readonly Run[],
+  attempts: readonly Attempt[],
+  rows: readonly Row[],
+) {
+  let byRuns = seriesCache.get(measured);
+  if (!byRuns) {
+    byRuns = new WeakMap();
+    seriesCache.set(measured, byRuns);
+  }
+  let byAttempts = byRuns.get(runs);
+  if (!byAttempts) {
+    byAttempts = new WeakMap();
+    byRuns.set(runs, byAttempts);
+  }
+  let byRows = byAttempts.get(attempts);
+  if (!byRows) {
+    byRows = new WeakMap();
+    byAttempts.set(attempts, byRows);
+  }
+  const cached = byRows.get(rows);
+  if (cached) return cached;
+  const result = computeTurnSeries(measured, runs, attempts, rows);
+  byRows.set(rows, result);
+  return result;
+}
+
+function computeTurnSeries(
   measured: readonly MeasuredTurn[],
   runs: readonly Run[],
   attempts: readonly Attempt[],
@@ -110,7 +154,17 @@ export function turnNumbers(
 
 export type TurnPoint = ReturnType<typeof turnSeries>[number];
 
+const modelStatsCache = new WeakMap<readonly TurnPoint[], ReturnType<typeof computeModelStats>>();
+
 export function modelStats(turns: readonly TurnPoint[]) {
+  const cached = modelStatsCache.get(turns);
+  if (cached) return cached;
+  const result = computeModelStats(turns);
+  modelStatsCache.set(turns, result);
+  return result;
+}
+
+function computeModelStats(turns: readonly TurnPoint[]) {
   return [...groupBy(turns, (turn) => sourceKey(turn.source))].map(([key, list]) => ({
     key,
     source: list[0]!.source,
@@ -148,7 +202,35 @@ export function callSummary(item: Item) {
 const SLOWEST = 8;
 
 /** This thread's loaded tool calls: the slowest ones, and totals per tool. */
+type ToolStats = ReturnType<typeof computeToolStats>;
+const toolStatsCache = new WeakMap<
+  readonly Entry[],
+  WeakMap<readonly TurnPoint[], Map<string, ToolStats>>
+>();
+
 export function toolStats(
+  entries: readonly Entry[],
+  threadId: string,
+  turns: readonly TurnPoint[],
+) {
+  let byTurns = toolStatsCache.get(entries);
+  if (!byTurns) {
+    byTurns = new WeakMap();
+    toolStatsCache.set(entries, byTurns);
+  }
+  let byThread = byTurns.get(turns);
+  if (!byThread) {
+    byThread = new Map();
+    byTurns.set(turns, byThread);
+  }
+  const cached = byThread.get(threadId);
+  if (cached) return cached;
+  const result = computeToolStats(entries, threadId, turns);
+  byThread.set(threadId, result);
+  return result;
+}
+
+function computeToolStats(
   entries: readonly Entry[],
   threadId: string,
   turns: readonly TurnPoint[],

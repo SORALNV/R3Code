@@ -936,6 +936,7 @@ function UsageOverview({
           merged={merged}
           environments={selectedEnvironments}
           input={shownWindow}
+          hiddenProviders={hiddenProviders}
         />
       ) : null}
 

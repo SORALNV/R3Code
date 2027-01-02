@@ -13,6 +13,7 @@ import {
   makeCustomUsageWindow,
   type CustomUsagePeriod,
 } from "./usagePeriod";
+import { validateCustomUsagePeriod, type UsagePeriodInputError } from "./usagePeriodValidation";
 
 export function UsagePeriodPicker({
   period,
@@ -83,26 +84,31 @@ function UsagePeriodForm({
   const [amount, setAmount] = useState(String(period && "amount" in period ? period.amount : 14));
   const [start, setStart] = useState(period?.unit === "dates" ? period.start : window.sinceDay);
   const [end, setEnd] = useState(period?.unit === "dates" ? period.end : window.untilDay);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<UsagePeriodInputError | null>(null);
   const today = makeWindow(1).untilDay;
   const max = unit === "hours" ? MAX_USAGE_HOURS : MAX_USAGE_DAYS;
 
   return (
     <form
       className="mt-2 space-y-3"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         const next = unit === "dates" ? { unit, start, end } : { unit, amount: Number(amount) };
         const nextWindow = makeCustomUsageWindow(next);
-        if (nextWindow) onApply(next, nextWindow);
-        else setError(true);
+        if (!nextWindow) {
+          setError(validateCustomUsagePeriod(next) ?? { kind: "range", max });
+          return;
+        }
+        setError(null);
+        onApply(next, nextWindow);
       }}
     >
       <Select
         value={unit}
         onValueChange={(value) => {
           if (value === "hours" || value === "days" || value === "dates") setUnit(value);
-          setError(false);
+          setError(null);
         }}
       >
         <SelectTrigger aria-label={gt`Range type`} className="w-full">
@@ -124,7 +130,17 @@ function UsagePeriodForm({
         <div className="grid grid-cols-2 gap-2">
           <label className="flex min-w-0 flex-col gap-1 text-xs">
             <T>Start date</T>
-            <Input type="date" max={end || today} value={start} onValueChange={setStart} required />
+            <Input
+              type="date"
+              max={end || today}
+              value={start}
+              onValueChange={(value) => {
+                setStart(value);
+                setError(null);
+              }}
+              aria-invalid={error !== null && error.kind !== "range"}
+              required
+            />
           </label>
           <label className="flex min-w-0 flex-col gap-1 text-xs">
             <T>End date</T>
@@ -133,7 +149,11 @@ function UsagePeriodForm({
               min={start || undefined}
               max={today}
               value={end}
-              onValueChange={setEnd}
+              onValueChange={(value) => {
+                setEnd(value);
+                setError(null);
+              }}
+              aria-invalid={error !== null && error.kind !== "range"}
               required
             />
           </label>
@@ -147,14 +167,26 @@ function UsagePeriodForm({
             max={max}
             step={1}
             value={amount}
-            onValueChange={setAmount}
+            onValueChange={(value) => {
+              setAmount(value);
+              setError(null);
+            }}
+            aria-invalid={error !== null}
             required
           />
         </label>
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">
-          {gt`Select a date range of up to ${{ days: MAX_USAGE_DAYS }} days ending today or earlier.`}
+          {error.kind === "range"
+            ? gt`Enter a whole number from 1 to ${{ max: error.max }}.`
+            : error.kind === "dates-required"
+              ? gt`Select both a start date and an end date.`
+              : error.kind === "date-order"
+                ? gt`The start date must be on or before the end date.`
+                : error.kind === "date-future"
+                  ? gt`The end date must be today or earlier.`
+                  : gt`Select a date range of up to ${{ max: MAX_USAGE_DAYS }} days.`}
         </p>
       )}
       <div className="flex justify-end">
